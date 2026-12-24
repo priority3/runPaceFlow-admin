@@ -70,6 +70,10 @@ curl -fsSL -X POST \
 
 主站不再接收配置导出，也不需要 Turso 连接信息；配置面板里的导入/导出仅用于人工运维。
 
+返回给主站的轨迹坐标统一是 WGS-84。库里存的是各来源的原值(Keep 是 GCJ-02,直接画会偏几百米),
+由 `src/lib/main-site/track-coordinates.ts` 在返回时按来源转换;**不要改库里的坐标**,
+pr-agent 读同一个库也会自己转,改了会转两次。改动后跑 `bun run scripts/test-main-site-tracks.ts`。
+
 ## 部署注意
 
 - `PR_HOME_LAT/LNG/LABEL` 已不生效:常跑地点属 PR 画像数据,在「PR 伙伴」面板设置

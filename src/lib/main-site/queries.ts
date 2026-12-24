@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { getActivitiesDb } from '@/lib/db/activities-client'
 import { activities, activityInsights, splits } from '@/lib/db/activities-schema'
 
+import { gpxToWgs84, parseTrack, trackJsonToWgs84 } from './track-coordinates'
+
 export const MAIN_SITE_OPERATIONS = [
   'activities.list',
   'activities.listInfinite',
@@ -272,8 +274,13 @@ async function queryListInfinite(input: z.infer<typeof listInfiniteInputSchema>)
 async function queryById(input: z.infer<typeof idInputSchema>) {
   const db = await getActivitiesDb()
   const result = await db.select().from(activities).where(eq(activities.id, input.id)).limit(1)
-  if (!result[0]) throw new MainSiteNotFoundError('Activity not found')
-  return result[0]
+  const activity = result[0]
+  if (!activity) throw new MainSiteNotFoundError('Activity not found')
+  return {
+    ...activity,
+    gpxData: activity.gpxData && gpxToWgs84(activity.gpxData, activity.source),
+    routeCoordinates: activity.routeCoordinates && trackJsonToWgs84(activity.routeCoordinates, activity.source),
+  }
 }
 
 async function querySplits(input: z.infer<typeof splitsInputSchema>) {
@@ -305,11 +312,12 @@ async function queryWithSplits(input: z.infer<typeof idInputSchema>) {
 async function queryGpxData(input: z.infer<typeof idInputSchema>) {
   const db = await getActivitiesDb()
   const result = await db
-    .select({ gpxData: activities.gpxData })
+    .select({ gpxData: activities.gpxData, source: activities.source })
     .from(activities)
     .where(eq(activities.id, input.id))
     .limit(1)
-  return result[0]?.gpxData ?? null
+  const row = result[0]
+  return row?.gpxData ? gpxToWgs84(row.gpxData, row.source) : null
 }
 
 async function queryStats() {
@@ -342,6 +350,7 @@ async function queryMapRoutes(input: z.infer<typeof mapRoutesInputSchema>) {
   const routeColumns = {
     id: activities.id,
     type: activities.type,
+    source: activities.source,
     startTime: activities.startTime,
     routeCoordinates: activities.routeCoordinates,
     averagePace: activities.averagePace,
@@ -382,8 +391,7 @@ async function queryMapRoutes(input: z.infer<typeof mapRoutesInputSchema>) {
     .sort((left, right) => right.startTime.getTime() - left.startTime.getTime())
     .flatMap(activity => {
       try {
-        const raw = JSON.parse(activity.routeCoordinates!) as [number, number][]
-        const coordinates = raw.map(([lat, lng]) => ({ lat, lng }))
+        const coordinates = parseTrack(activity.routeCoordinates!, activity.source).map(([lat, lng]) => ({ lat, lng }))
         if (coordinates.length === 0) return []
         return [{ id: activity.id, type: activity.type, coordinates, averagePace: activity.averagePace }]
       } catch {
