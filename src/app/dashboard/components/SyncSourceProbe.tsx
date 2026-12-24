@@ -50,7 +50,7 @@ export function SyncSourceProbe() {
     setError(null)
     setResult(null)
     try {
-      // Reason: 配置项输入框是非受控的(defaultValue + name),直接按 id 读当前草稿值;
+      // Reason: 直接按 id 读输入框里当前的草稿值;
       // 读不到(比如切了分类没渲染)就不带,由后端回落已保存配置。
       const readDraft = (key: string) =>
         (document.getElementById(key) as HTMLInputElement | null)?.value?.trim() || undefined
@@ -83,7 +83,7 @@ export function SyncSourceProbe() {
           </h3>
           <p className="text-muted-foreground mt-0.5 text-xs">
             用<strong>下方输入框里的凭据</strong>真跑一次登录并拉最近 3 条活动 ·
-            干跑不写库、不必先保存 · 测通了再点右上「保存配置」
+            干跑不写库、不必先保存 · 测通了再点底部的「保存」
           </p>
         </div>
         <button

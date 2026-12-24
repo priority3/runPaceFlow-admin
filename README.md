@@ -14,7 +14,7 @@ RunPaceFlow 的**运维控制台**(单用户自部署):主站与 [pr-agent](http
 | 访问分析 | 主站 PV/UV、转化、热图 |
 | 任务调度 | cron 任务的启停与手动触发 |
 | 系统监控 | 进程/内存/库连接、审计日志 |
-| 配置管理 | 分组配置(加密入库)+ **PR Agent 模型网关**(改完即生效,免重启) |
+| 配置管理 | **PR 模型与搜索**(存在 pr-agent)+ 本仓分组配置(加密入库);底部一个保存按钮,只提交改过的项,免重启 |
 
 ## 架构边界(读代码前值得知道)
 
@@ -74,7 +74,7 @@ curl -fsSL -X POST \
 
 - `PR_HOME_LAT/LNG/LABEL` 已不生效:常跑地点属 PR 画像数据,在「PR 伙伴」面板设置
   (未设置时按活动轨迹自动推导)。
-- 配置面板里的 `ANTHROPIC_*` 分组只喂**本仓的 AI 洞察**;PR 对话用的网关在顶部
-  「PR Agent 模型网关」卡片里配(存到 pr-agent 侧,密文落库)。
+- 配置面板里的 `ANTHROPIC_*` 分组只喂**本仓的 AI 洞察**;PR 对话用的模型和联网搜索密钥
+  在第一个分类「PR 模型与搜索」里配(存到 pr-agent 侧,密文落库)。
 - 与 pr-agent 共库部署时,PR 系定时任务由 pr-agent 跑(本仓 scheduler 只保留
   sync / insights / strava_event_drain / retention_cleanup / admin_db_mirror)。

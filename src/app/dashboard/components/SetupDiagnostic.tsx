@@ -151,11 +151,10 @@ export function SetupDiagnostic() {
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold hover:bg-muted/50 transition-colors"
+        className="flex w-full items-center justify-between py-3 text-left transition-colors hover:opacity-70"
       >
         <div className="flex items-center gap-2">
-          <span className="text-lg">🔍</span>
-          <span>连接诊断</span>
+          <span className="pr-title">连接诊断</span>
           {steps.some(s => s.status !== 'pending') && (
             <span className={cn(
               'text-xs font-normal px-2 py-0.5 rounded-full',
@@ -169,7 +168,7 @@ export function SetupDiagnostic() {
       </button>
 
       {expanded && (
-        <div className="border-t px-4 py-4 space-y-3">
+        <div className="space-y-3 pb-6">
           <p className="text-muted-foreground text-xs">
             自动检测 Admin ↔ 前端的数据流连通性，帮助定位「无数据」问题。
           </p>
