@@ -38,7 +38,7 @@ export const CATEGORY_META: Record<
   ai: {
     label: 'AI 分析',
     description:
-      '仅供 admin 侧活动洞察（AI 复盘文本生成）的凭据。PR 对话与 PR 复盘走本页顶部「PR Agent 模型网关」卡片，与这里同名但互不影响。',
+      '仅供 admin 侧活动洞察（AI 复盘文本生成）的凭据。PR 对话与 PR 复盘的模型在「PR 模型与搜索」里配，与这里同名但互不影响。',
     accent: 'purple',
   },
   map: {
@@ -86,31 +86,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     kind: 'url',
     defaultValue: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
   },
-  {
-    key: 'STRAVA_CLIENT_ID',
-    label: 'Strava Client ID（停用待命）',
-    description:
-      'Strava API 应用的客户端 ID，在 strava.com/settings/api 创建应用后获取。当前 Strava 同步政策性停用，凭据保留待命。',
-    category: 'sync',
-    kind: 'text',
-  },
-  {
-    key: 'STRAVA_CLIENT_SECRET',
-    label: 'Strava Client Secret（停用待命）',
-    description: 'Strava API 应用的客户端密钥，与 Client ID 同页获取。当前停用待命。',
-    category: 'sync',
-    kind: 'password',
-    sensitive: true,
-  },
-  {
-    key: 'STRAVA_REFRESH_TOKEN',
-    label: 'Strava Refresh Token（停用待命）',
-    description:
-      '经 OAuth 授权流程换取的长期刷新令牌，用于刷新 access token 拉取活动。当前停用待命。',
-    category: 'sync',
-    kind: 'password',
-    sensitive: true,
-  },
+  // 在用的排前面,停用待命的 Strava 排最后
   {
     key: 'KEEP_MOBILE',
     label: 'Keep 手机号',
@@ -138,6 +114,31 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     sensitive: true,
   },
   {
+    key: 'STRAVA_CLIENT_ID',
+    label: 'Strava Client ID（停用待命）',
+    description:
+      'Strava API 应用的客户端 ID，在 strava.com/settings/api 创建应用后获取。当前 Strava 同步政策性停用，凭据保留待命。',
+    category: 'sync',
+    kind: 'text',
+  },
+  {
+    key: 'STRAVA_CLIENT_SECRET',
+    label: 'Strava Client Secret（停用待命）',
+    description: 'Strava API 应用的客户端密钥，与 Client ID 同页获取。当前停用待命。',
+    category: 'sync',
+    kind: 'password',
+    sensitive: true,
+  },
+  {
+    key: 'STRAVA_REFRESH_TOKEN',
+    label: 'Strava Refresh Token（停用待命）',
+    description:
+      '经 OAuth 授权流程换取的长期刷新令牌，用于刷新 access token 拉取活动。当前停用待命。',
+    category: 'sync',
+    kind: 'password',
+    sensitive: true,
+  },
+  {
     key: 'ANTHROPIC_API_KEY',
     label: 'Claude API Key',
     description:
@@ -157,7 +158,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
     key: 'ANTHROPIC_MODEL',
     label: 'Claude 模型',
     description:
-      '（本组只喂 admin 活动洞察）洞察生成使用的 Claude 模型名，留空用内置默认。注意：PR 对话/复盘的模型不在这里，在本页顶部「PR Agent 模型网关」卡片。',
+      '（本组只喂 admin 活动洞察）洞察生成使用的 Claude 模型名，留空用内置默认。注意：PR 对话/复盘的模型不在这里，在「PR 模型与搜索」里。',
     category: 'ai',
     kind: 'text',
     placeholder: 'claude-sonnet-4-20250514',
@@ -203,7 +204,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_WEEKLY_RUNNING_DISTANCE_GOAL',
     label: '跑步周里程目标',
-    description: '单位：米。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：米。',
     category: 'goals',
     kind: 'number',
     defaultValue: '10000',
@@ -211,7 +212,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_MONTHLY_RUNNING_DISTANCE_GOAL',
     label: '跑步月里程目标',
-    description: '单位：米。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：米。',
     category: 'goals',
     kind: 'number',
     defaultValue: '50000',
@@ -219,7 +220,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_WEEKLY_RUNNING_DURATION_GOAL',
     label: '跑步周时长目标',
-    description: '单位：秒。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：秒。',
     category: 'goals',
     kind: 'number',
     defaultValue: '3600',
@@ -227,7 +228,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_MONTHLY_RUNNING_DURATION_GOAL',
     label: '跑步月时长目标',
-    description: '单位：秒。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：秒。',
     category: 'goals',
     kind: 'number',
     defaultValue: '18000',
@@ -235,7 +236,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_WEEKLY_CYCLING_DISTANCE_GOAL',
     label: '骑行周里程目标',
-    description: '单位：米。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：米。',
     category: 'goals',
     kind: 'number',
     defaultValue: '40000',
@@ -243,7 +244,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_MONTHLY_CYCLING_DISTANCE_GOAL',
     label: '骑行月里程目标',
-    description: '单位：米。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：米。',
     category: 'goals',
     kind: 'number',
     defaultValue: '160000',
@@ -251,7 +252,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_WEEKLY_CYCLING_DURATION_GOAL',
     label: '骑行周时长目标',
-    description: '单位：秒。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：秒。',
     category: 'goals',
     kind: 'number',
     defaultValue: '7200',
@@ -259,7 +260,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
   {
     key: 'NEXT_PUBLIC_MONTHLY_CYCLING_DURATION_GOAL',
     label: '骑行月时长目标',
-    description: '单位：秒。改后约 1 秒经运行时通道生效，无需重建。',
+    description: '单位：秒。',
     category: 'goals',
     kind: 'number',
     defaultValue: '28800',

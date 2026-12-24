@@ -12,7 +12,7 @@
 | Cross-tab shared data | Lifted into `DashboardView`'s useState, passed down as props (`stats`/`syncStatus`/`monitor` → Overview/Activities/Monitor panels) | `src/app/dashboard/DashboardView.tsx:44-49` |
 | Global UI state | **One** Context: `ToastContext` (`src/components/ui/toast.tsx`), provider mounted once in root layout, consumed via `useToast()` | the only `createContext` in src/ |
 | Tab / filter state | Plain `useState` (`useState<Tab>('overview')`, settings category, analytics day-range) — **not** in the URL | `DashboardView.tsx:44`; 0 uses of `useSearchParams`/`useRouter`/`usePathname` |
-| Form state | Controlled draft objects in useState (panel CRUD) vs uncontrolled `defaultValue` (server-action forms) | `SchedulerPanel.tsx` vs `SettingsPanel.tsx` |
+| Form state | Controlled draft objects in useState (panel CRUD, settings) vs uncontrolled inputs (auth server action) | `SchedulerPanel.tsx`, `SettingsPanel.tsx` vs `LoginForm.tsx` |
 
 URL state is a deliberate absence: tabs and filters reset on reload and are not deep-linkable. Keep it that way unless a real deep-link requirement lands — then use `useSearchParams` consistently, not `window.location` hacks (the only URL manipulation today is pr/page.tsx stripping its `?t=` token via `history.replaceState`).
 
@@ -25,7 +25,7 @@ URL state is a deliberate absence: tabs and filters reset on reload and are not 
 
 ## Mutations: Two Channels, Pick by Feature Area
 
-- **Server actions** (`src/app/actions.ts`, the only `'use server'` file: login/logout/saveSettings/importEnv/exportEnv): wired with `<form action={...}>` + `useActionState` → `[state, action, pending]`; the action calls `revalidatePath('/')` so server-fetched props refresh; client toasts from a useEffect deduped by a `savedAt` timestamp in a useRef (`src/app/dashboard/components/SettingsPanel.tsx:48-71`). Use for settings-like whole-form saves and auth.
+- **Server actions** (`src/app/actions.ts`, the only `'use server'` file: login/logout/saveSettings/importEnv/exportEnv): wired with `<form action={...}>` + `useActionState` → `[state, action, pending]` (`EnvTransfer.tsx`), or called directly inside `useTransition` with a FormData of changed keys (`SettingsPanel.tsx`); the action calls `revalidatePath('/')` so server-fetched props refresh. Use for settings saves and auth.
 - **fetch CRUD** (everything else — Scheduler/Memory/PrReviews/ABTestConfig/Activities panels): `fetch` with method + JSON body → `res.ok` check → toast success/error → `await fetchX()` refetch. A `saving`/`busyId` state disables buttons in flight (`src/app/dashboard/components/SchedulerPanel.tsx:78-120`).
 
 Don't mix channels within one feature; panel CRUD never uses server actions today.
