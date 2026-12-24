@@ -46,7 +46,8 @@ export function StatCard({ icon: Icon, label, value, accent }: {
 - Native `<button>` with explicit `type="button"` (62×; `type="submit"` only inside real forms).
 - Destructive actions use **inline two-step confirm** — first click swaps the button for 确认X/取消 buttons held in a `confirming*` state (`src/app/dashboard/components/PrAccessCard.tsx`, device revoke). `window.confirm()` is never used. The `ABTestConfigPanel.tsx` this spec originally cited was deleted after the 2026-07-22 audit — PrAccessCard is the live reference as of 2026-09-03.
 - Mutation feedback via the in-house toast: `const { success, error: toastError } = useToast()` — the `error: toastError` rename is universal (5/5 consumer files). `success('已保存')` / `` toastError(`保存失败 (HTTP ${res.status})`) ``.
-- Forms split by channel: settings/auth use server actions with **uncontrolled** inputs (`defaultValue` + `name="setting:KEY"`, `src/app/dashboard/components/SettingsPanel.tsx`); panel CRUD uses **controlled** draft objects in useState (`SchedulerPanel.tsx`).
+- Forms split by channel: auth uses a server action with **uncontrolled** inputs (`LoginForm.tsx`); settings and panel CRUD use **controlled** draft objects in useState (`SettingsPanel.tsx`, `SchedulerPanel.tsx`). Settings has one save bar and submits **only changed keys** — never the whole form, or untouched defaults and browser autofill get persisted.
+- Secret inputs outside `/login` use `type="text"` + `[-webkit-text-security:disc]`, never `type="password"` (`SettingField.tsx`): a password box makes the browser autofill the admin login into it and the field above.
 
 ## Accessibility
 
