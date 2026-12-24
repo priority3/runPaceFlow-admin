@@ -12,9 +12,9 @@
 
 ## Aggregate endpoints fail as a unit
 
-`GET /api/analytics/stats` runs ~20 queries under one `Promise.all`. One rejection rejects the whole array → 500 → the client's `!data` guard replaces the entire page with a single error line. Two consequences:
+`GET /api/analytics/visits` (`loadVisitStats` in `src/lib/visit-stats.ts`) runs all its queries under one `Promise.all`. One rejection rejects the whole array → 500 → the client's `!data` guard replaces the entire page with a single error line. Two consequences:
 
-- A defect in one rarely-exercised query (p95, week-comparison) takes down every card on the page.
+- A defect in one rarely-exercised query takes down every section on the page.
 - When adding a query to such an endpoint, either keep it inside the all-or-nothing contract deliberately, or wrap it so a failure degrades to `null` instead of nuking the response.
 
 ## SQLite `LIMIT` / `OFFSET` require integers
@@ -22,14 +22,14 @@
 libsql/SQLite rejects a non-integer `OFFSET` with `SQLITE_MISMATCH: datatype mismatch`. Percentile-by-offset queries compute the index arithmetically, so the expression **must** be wrapped in `CAST(... AS INTEGER)`:
 
 ```sql
--- correct (src/lib/analytics-advanced.ts, getPerformanceStats)
+-- correct
 OFFSET (SELECT CAST(COUNT(*) * 0.95 AS INTEGER) FROM page_views WHERE ...)
 
 -- broken: COUNT(*) * 0.05 is a float
 OFFSET (SELECT MAX(0, COUNT(*) - COUNT(*) * 0.05) FROM page_views WHERE ...)
 ```
 
-**Why this class of bug hides**: it only fires when the row count makes the product non-integral (a multiple of 20 happens to pass, and an empty window yields `0`). It therefore ships green and breaks later as data accumulates — the failure is data-dependent, not code-path-dependent. The same p95 index in `getPerformanceTrend` uses `CAST(cnt * 0.95 AS INTEGER) + 1`; keep the two definitions in sync so the trend chart and the summary card can't disagree.
+**Why this class of bug hides**: it only fires when the row count makes the product non-integral (a multiple of 20 happens to pass, and an empty window yields `0`). It therefore ships green and breaks later as data accumulates — the failure is data-dependent, not code-path-dependent. Visit stats now read the load times and pick the slow end in JS (`src/lib/visit-stats.ts`), which sidesteps this; the rule still applies to any new percentile-by-offset SQL.
 
 **Verification recipe** (read-only, against the real DB rather than a fixture — the bug is invisible on small/round datasets):
 

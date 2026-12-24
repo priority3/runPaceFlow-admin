@@ -1,12 +1,16 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Brain, Check, Pencil, Archive, RefreshCw, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 
-import { cn, formatDateTime } from '@/lib/utils'
 import { useToast } from '@/components/ui/toast'
+import { dayText } from '@/lib/humanize'
+import {
+  certaintyText, evidenceLines, isPastGoal, MEMORY_GROUPS, memoryQuestion, memoryText, type MemoryEvidence,
+} from '@/lib/pr-text'
 
-import { LoadingState } from './shared'
+import { MemoryEditor } from './MemoryEditor'
+import { OpenRow } from './panel-parts'
+import { EmptyState, LoadingState } from './shared'
 
 interface MemoryItem {
   id: string
@@ -14,228 +18,211 @@ interface MemoryItem {
   status: string
   content: string
   confidence: number
-  evidence: unknown[]
-  version: number
+  evidence: MemoryEvidence[] | null
   lastSeenAt: string
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  preference: '偏好',
-  habit: '习惯',
-  goal: '目标',
-  injury: '伤病',
-  correction: '纠正',
-  risk_pattern: '风险',
-  relationship_note: '关系',
-}
+/** 证据最多摆几条;习惯类记忆常有十几条运动,全列出来又成了日志。 */
+const EVIDENCE_SHOWN = 3
 
-const TYPE_OPTIONS = Object.keys(TYPE_LABEL)
-
-// Reason: 面板早期按深色皮肤写死了 white/* 与 *-300 文字色,但本项目只有浅色一套
-// 主题(globals.css 仅 :root + color-scheme: light),结果白字白底整段读不出来。
-// 统一改用语义 token,徽章取浅底深字。
-function typeClass(type: string) {
-  switch (type) {
-    case 'correction':
-      return 'border-rose-200 bg-rose-50 text-rose-700'
-    case 'injury':
-    case 'risk_pattern':
-      return 'border-amber-200 bg-amber-50 text-amber-700'
-    case 'goal':
-      return 'border-sky-200 bg-sky-50 text-sky-700'
-    default:
-      return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-  }
-}
-
-export function MemoryPanel() {
+/**
+ * 它记住的:先问拿不准的,再列已经当真的,过了期的单独放最后。
+ * 每条平时只有一句话;依据、把握和改动入口点开才出现。
+ */
+export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: number) => void }) {
   const { success, error: toastError } = useToast()
   const [memories, setMemories] = useState<MemoryItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  const [editContent, setEditContent] = useState('')
-  const [editType, setEditType] = useState('preference')
 
-  const fetchMemories = async () => {
-    setLoading(true)
+  const fetchMemories = useCallback(async () => {
     try {
       const res = await fetch('/api/pr/memories?status=candidate,active', { cache: 'no-store' })
-      if (res.ok) {
-        const data = await res.json()
-        setMemories(data.memories ?? [])
-        setLoadError(null)
-      } else {
-        setLoadError(`加载记忆失败 (HTTP ${res.status})`)
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      const list: MemoryItem[] = data.memories ?? []
+      setMemories(list)
+      onPendingChange(list.filter(m => m.status === 'candidate').length)
+      setLoadError(null)
     } catch (e) {
-      setLoadError(`加载记忆失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      setLoadError(`记忆没读出来：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setLoading(false)
-  }
+  }, [onPendingChange])
 
   useEffect(() => {
     void Promise.resolve().then(fetchMemories)
-  }, [])
+  }, [fetchMemories])
 
-  async function act(id: string, path: string, label: string) {
+  /** 所有写操作走同一个出口:成功才提示并重新读一遍,失败说清哪一步没成。 */
+  async function write(id: string, action: string, done: string, request: () => Promise<Response>): Promise<boolean> {
     setBusyId(id)
+    let ok = false
     try {
-      const res = await fetch(`/api/pr/memories/${id}/${path}`, { method: 'POST' })
-      if (res.ok) {
-        success(`已${label}`)
-        await fetchMemories()
-      } else {
-        toastError(`${label}失败 (HTTP ${res.status})`)
-      }
+      const res = await request()
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      ok = true
+      success(done)
+      await fetchMemories()
     } catch (e) {
-      toastError(`${label}失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      toastError(`${action}没成功：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setBusyId(null)
+    return ok
   }
 
-  function startEdit(memory: MemoryItem) {
-    setEditing(memory.id)
-    setEditContent(memory.content)
-    setEditType(memory.type)
-  }
+  const confirmMemory = (id: string) =>
+    write(id, '确认', '记住了', () => fetch(`/api/pr/memories/${id}/confirm`, { method: 'POST' }))
+  const forget = (id: string) =>
+    write(id, '忘掉', '已经忘掉，PR 不会再提', () => fetch(`/api/pr/memories/${id}/archive`, { method: 'POST' }))
 
-  async function saveEdit(id: string) {
-    if (!editContent.trim()) return
-    setBusyId(id)
-    try {
-      const res = await fetch(`/api/pr/memories/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: editContent.trim(), type: editType, reason: '用户在面板编辑记忆。' }),
-      })
-      if (res.ok) {
-        success('已保存')
-        setEditing(null)
-        await fetchMemories()
-      } else {
-        toastError(`保存失败 (HTTP ${res.status})`)
-      }
-    } catch (e) {
-      toastError(`保存失败: ${e instanceof Error ? e.message : '网络错误'}`)
-    }
-    setBusyId(null)
-  }
-
-  const candidates = memories.filter(m => m.status === 'candidate')
-  const actives = memories.filter(m => m.status === 'active')
-
-  function renderRow(memory: MemoryItem) {
-    const isEditing = editing === memory.id
-    const busy = busyId === memory.id
-    return (
-      <div key={memory.id} className="bg-card rounded-lg border p-3 shadow-sm">
-        <div className="flex items-start gap-2">
-          <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-xs', typeClass(memory.type))}>
-            {TYPE_LABEL[memory.type] ?? memory.type}
-          </span>
-          <div className="min-w-0 flex-1">
-            {isEditing ? (
-              <div className="space-y-2">
-                <textarea
-                  value={editContent}
-                  onChange={e => setEditContent(e.target.value)}
-                  rows={2}
-                  className="bg-background w-full rounded border px-2 py-1 text-sm"
-                />
-                <select
-                  value={editType}
-                  onChange={e => setEditType(e.target.value)}
-                  className="bg-background rounded border px-2 py-1 text-xs"
-                >
-                  {TYPE_OPTIONS.map(t => (
-                    <option key={t} value={t}>{TYPE_LABEL[t]}</option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <p className="break-words text-sm">{memory.content}</p>
-            )}
-            <p className="text-muted-foreground mt-1 text-xs">
-              置信 {memory.confidence.toFixed(2)} · 证据 {memory.evidence?.length ?? 0} · {formatDateTime(memory.lastSeenAt)}
-            </p>
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {isEditing ? (
-            <>
-              <button type="button" disabled={busy} onClick={() => saveEdit(memory.id)}
-                className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-xs text-emerald-800 hover:bg-emerald-200 disabled:opacity-50">
-                <Check className="h-3 w-3" /> 保存
-              </button>
-              <button type="button" onClick={() => setEditing(null)}
-                className="bg-muted text-muted-foreground hover:bg-accent inline-flex items-center gap-1 rounded px-2 py-1 text-xs">
-                <X className="h-3 w-3" /> 取消
-              </button>
-            </>
-          ) : (
-            <>
-              {memory.status === 'candidate' && (
-                <button type="button" disabled={busy} onClick={() => act(memory.id, 'confirm', '确认')}
-                  className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-xs text-emerald-800 hover:bg-emerald-200 disabled:opacity-50">
-                  <Check className="h-3 w-3" /> 确认
-                </button>
-              )}
-              <button type="button" disabled={busy} onClick={() => startEdit(memory)}
-                className="bg-muted text-muted-foreground hover:bg-accent inline-flex items-center gap-1 rounded px-2 py-1 text-xs disabled:opacity-50">
-                <Pencil className="h-3 w-3" /> 编辑
-              </button>
-              <button type="button" disabled={busy} onClick={() => act(memory.id, 'archive', '归档/纠正')}
-                className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-rose-100 hover:text-rose-700 disabled:opacity-50">
-                <Archive className="h-3 w-3" /> 归档
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    )
+  async function saveEdit(memory: MemoryItem, content: string, type: string) {
+    const saved = await write(memory.id, '修改', '改好了', () => fetch(`/api/pr/memories/${memory.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        // Reason: 输入框里是翻译过的话。没动过文字就把原文写回去,免得只改个分类却把给模型看的原文换掉。
+        content: content === memoryText(memory.content) ? memory.content : content,
+        type,
+        reason: '用户在面板编辑记忆。',
+      }),
+    }))
+    if (saved) setEditing(null)
   }
 
   if (loading) return <LoadingState />
+  if (loadError && !memories.length) {
+    return <EmptyState line={loadError} action={<button type="button" className="pr-btn" onClick={fetchMemories}>再试一次</button>} />
+  }
+
+  const pending = memories.filter(m => m.status === 'candidate')
+  const active = memories.filter(m => m.status === 'active')
+  const past = active.filter(m => isPastGoal(m.type, m.content))
+  const current = active.filter(m => !past.includes(m))
+  // 认不出的类型也要露面,不能因为没有对应分组就从页面上消失
+  const knownTypes = MEMORY_GROUPS.flatMap(group => group.types)
+  const groups = [
+    ...MEMORY_GROUPS.map(group => ({ title: group.title, items: current.filter(m => group.types.includes(m.type)) })),
+    { title: '其他', items: current.filter(m => !knownTypes.includes(m.type)) },
+  ].filter(group => group.items.length)
+
+  const editor = (memory: MemoryItem) => (
+    <MemoryEditor
+      initialText={memoryText(memory.content)}
+      initialType={memory.type}
+      busy={busyId === memory.id}
+      onSave={(content, type) => void saveEdit(memory, content, type)}
+      onCancel={() => setEditing(null)}
+    />
+  )
+
+  if (!memories.length) {
+    return <EmptyState line="它还没记住什么。跟它聊聊你的比赛、伤病和习惯，它会先来这里跟你确认。" />
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <Brain className="h-4 w-4" /> PR 的记忆
-        </h3>
-        <button type="button" onClick={fetchMemories}
-          className="bg-muted text-muted-foreground hover:bg-accent inline-flex items-center gap-1 rounded px-2 py-1 text-xs">
-          <RefreshCw className="h-3 w-3" /> 刷新
-        </button>
-      </div>
+    <div className="pr-read space-y-10">
+      {loadError && <p className="pr-error">{loadError}</p>}
 
-      {loadError && <p className="text-sm text-rose-600">{loadError}</p>}
+      {pending.length > 0 && (
+        <section>
+          <h3 className="pr-title">有 {pending.length} 件事想跟你确认</h3>
+          <p className="pr-note mt-1">你点了头，它才会当真。</p>
+          {pending.map(memory => {
+            const { question, facts } = memoryQuestion(memory.content)
+            const reason = evidenceLines(memory.evidence ?? [])[0]
+            const busy = busyId === memory.id
+            return (
+              <div key={memory.id} className="pr-item py-5">
+                <p className="pr-lead">{question}</p>
+                {facts.length > 0 && <p className="pr-note mt-1">{facts.join(' · ')}</p>}
+                {reason && <p className="pr-note mt-1">{reason.when}{reason.text}</p>}
+                {editing === memory.id ? <div className="mt-4">{editor(memory)}</div> : (
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={busy} onClick={() => void confirmMemory(memory.id)} className="pr-btn pr-btn-primary">对，记住</button>
+                    <button type="button" disabled={busy} onClick={() => void forget(memory.id)} className="pr-btn">不对</button>
+                    <button type="button" disabled={busy} onClick={() => setEditing(memory.id)} className="pr-btn">改一下</button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      )}
 
-      <div>
-        <p className="text-muted-foreground mb-2 text-xs uppercase tracking-wide">
-          待确认候选（{candidates.length}）· 确认后才会影响 PR 对你的判断
-        </p>
-        {candidates.length ? (
-          <div className="space-y-2">{candidates.map(renderRow)}</div>
-        ) : (
-          <p className="text-muted-foreground rounded-lg border border-dashed p-3 text-sm">
-            还没有候选记忆。等你和 PR 聊天或反馈时，它会蒸馏出候选放这里。
-          </p>
-        )}
-      </div>
+      {groups.map(group => (
+        <section key={group.title}>
+          <h3 className="pr-label mb-1">{group.title}</h3>
+          {group.items.map(memory => (
+            <OpenRow key={memory.id} summary={<span className="pr-say">{memoryText(memory.content)}</span>}>
+              {editing === memory.id ? editor(memory) : (
+                <MemoryDetail
+                  memory={memory}
+                  busy={busyId === memory.id}
+                  onEdit={() => setEditing(memory.id)}
+                  onForget={() => void forget(memory.id)}
+                />
+              )}
+            </OpenRow>
+          ))}
+        </section>
+      ))}
 
-      <div>
-        <p className="text-muted-foreground mb-2 text-xs uppercase tracking-wide">已生效（{actives.length}）</p>
-        {actives.length ? (
-          <div className="space-y-2">{actives.map(renderRow)}</div>
-        ) : (
-          <p className="text-muted-foreground rounded-lg border border-dashed p-3 text-sm">
-            还没有生效记忆。确认候选或多次证据累积后会出现在这里。
-          </p>
-        )}
+      {past.length > 0 && (
+        <section>
+          <h3 className="pr-label">已经过去的</h3>
+          <p className="pr-note mt-1">日子都过了，留着它可能还会提起。</p>
+          {past.map(memory => (
+            <div key={memory.id} className="pr-item flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3">
+              <span className="pr-say min-w-0 flex-1 basis-64" style={{ color: 'var(--pr-text-2)' }}>{memoryText(memory.content)}</span>
+              <ForgetButton busy={busyId === memory.id} onForget={() => void forget(memory.id)} />
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function MemoryDetail({ memory, busy, onEdit, onForget }: {
+  memory: MemoryItem
+  busy: boolean
+  onEdit: () => void
+  onForget: () => void
+}) {
+  const lines = evidenceLines(memory.evidence ?? [])
+  return (
+    <div className="space-y-3">
+      <dl className="pr-facts">
+        <dt>怎么知道的</dt>
+        <dd>
+          {lines.length === 0 && '没有留下依据'}
+          {lines.slice(0, EVIDENCE_SHOWN).map((line, i) => <span key={i} className="block">{line.when} · {line.text}</span>)}
+          {lines.length > EVIDENCE_SHOWN && <span className="block" style={{ color: 'var(--pr-muted)' }}>还有 {lines.length - EVIDENCE_SHOWN} 条类似的</span>}
+        </dd>
+        <dt>有多确定</dt>
+        <dd>{certaintyText(memory.confidence)}，{dayText(memory.lastSeenAt)}更新</dd>
+      </dl>
+      <div className="flex flex-wrap items-center gap-5">
+        <button type="button" disabled={busy} onClick={onEdit} className="pr-link">改一下</button>
+        <ForgetButton busy={busy} onForget={onForget} />
       </div>
     </div>
+  )
+}
+
+/** 忘掉要点两次:面板上没有撤销入口,手滑一下就找不回来。 */
+function ForgetButton({ busy, onForget }: { busy: boolean; onForget: () => void }) {
+  const [asking, setAsking] = useState(false)
+  if (!asking) {
+    return <button type="button" disabled={busy} onClick={() => setAsking(true)} className="pr-link">忘掉</button>
+  }
+  return (
+    <span className="inline-flex items-center gap-4">
+      <button type="button" disabled={busy} onClick={onForget} className="pr-link pr-link--danger">确定忘掉</button>
+      <button type="button" disabled={busy} onClick={() => setAsking(false)} className="pr-link">留着</button>
+    </span>
   )
 }

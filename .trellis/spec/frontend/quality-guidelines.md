@@ -50,7 +50,7 @@ Mobile-first Tailwind with a narrow breakpoint vocabulary: `sm:` (68×), `lg:` (
 
 ## Performance Idioms
 
-No `next/image` (7 raw `<img>` all in pr/page.tsx, each individually eslint-suppressed for token-authed URLs), no `next/dynamic`/`React.lazy`, no chart library (charts are hand-rolled divs, `AnalyticsCharts.tsx`). Freshness via polling, memoization only where an effect dep demands it. This is a low-traffic admin — don't optimize speculatively.
+No `next/image` (7 raw `<img>` all in pr/page.tsx, each individually eslint-suppressed for token-authed URLs), no `next/dynamic`/`React.lazy`, no chart library (charts are hand-rolled divs: `BarList` in `panel-parts.tsx`, the 14-day grid in `ActivityPulse.tsx`). Freshness via polling, memoization only where an effect dep demands it. This is a low-traffic admin — don't optimize speculatively.
 
 ## Review Checklist
 

@@ -4,6 +4,8 @@
  */
 import type React from 'react'
 
+import { dayKey } from '@/lib/humanize'
+
 export interface PersonaTrait {
   key: string
   value: unknown
@@ -42,25 +44,6 @@ export const MODEL_FILES: Record<string, string> = {
   'body-strong': '/persona/avatar-c-strong.vrm',
 }
 
-export const TAG_TYPE_CLASS: Record<string, string> = {
-  injury: 'border-amber-300 bg-amber-50 text-amber-800',
-  correction: 'border-rose-300 bg-rose-50 text-rose-800',
-  goal: 'border-sky-300 bg-sky-50 text-sky-800',
-  habit: 'border-emerald-300 bg-emerald-50 text-emerald-800',
-  risk_pattern: 'border-emerald-300 bg-emerald-50 text-emerald-800',
-  preference: 'border-violet-300 bg-violet-50 text-violet-800',
-  relationship_note: 'border-violet-300 bg-violet-50 text-violet-800',
-}
-export const TAG_TYPE_LABEL: Record<string, string> = {
-  injury: '伤病',
-  correction: '纠正',
-  goal: '目标',
-  habit: '习惯',
-  risk_pattern: '风险',
-  preference: '偏好',
-  relationship_note: '关系',
-}
-
 /** 气泡槽位:左右交替、错落分布,最多 10 个(与投影端 tags 上限一致)。 */
 export const TAG_SLOTS: Array<React.CSSProperties> = [
   { top: '6%', left: '2%' },
@@ -93,10 +76,73 @@ export function buildChips(traits: PersonaTrait[]): string[] {
   const weight = Number(traitValue(traits, 'body.weight_kg'))
   if (Number.isFinite(weight) && weight > 0) chips.push(`体重 ${weight}kg`)
   const build = String(traitValue(traits, 'body.build') ?? '')
-  if (build) chips.push(`体型 ${{ slim: '偏瘦', standard: '标准', strong: '健壮' }[build] ?? build}`)
+  if (build) chips.push(`体型${TRAIT_VALUES[build] ?? build}`)
   const recovery = String(traitValue(traits, 'state.recovery') ?? '')
-  if (recovery) chips.push(`恢复 ${{ good: '良好', okay: '一般', poor: '偏差' }[recovery] ?? recovery}`)
+  if (recovery && recovery !== 'unknown') chips.push(`恢复${TRAIT_VALUES[recovery] ?? recovery}`)
   const load = String(traitValue(traits, 'state.training_load') ?? '')
-  if (load) chips.push(`训练 ${{ idle: '休整中', recovering: '恢复中', steady: '稳定', high: '高负荷' }[load] ?? load}`)
+  if (load) chips.push(`最近${TRAIT_VALUES[load] ?? load}`)
   return chips
+}
+
+// ─── 变化记录 ─────────────────────────────────────────────────────────────────
+
+export interface PersonaEvent {
+  id: string
+  kind: 'trait_added' | 'trait_changed' | 'trait_removed' | string
+  traitKey: string
+  before: unknown
+  after: unknown
+  createdAt: string
+}
+
+/** 特征键 → 怎么称呼它。带编号后缀的一族(goal.race.* / injury.watch.*)按前缀认。 */
+const TRAIT_LABELS: Array<[RegExp, string]> = [
+  [/^identity\.nickname$/, '称呼'],
+  [/^goal\.race\./, '备赛'],
+  [/^state\.recovery$/, '恢复'],
+  [/^state\.training_load$/, '训练'],
+  [/^injury\.watch\./, '要留意的伤'],
+  [/^body\.height_cm$/, '身高'],
+  [/^body\.weight_kg$/, '体重'],
+  [/^body\.build$/, '体型'],
+  [/^hobby\./, '爱好'],
+]
+const TRAIT_VALUES: Record<string, string> = {
+  good: '不错', okay: '一般', poor: '偏弱', unknown: '看不出来',
+  idle: '在休整', recovering: '在恢复', steady: '平稳', high: '练得多',
+  slim: '偏瘦', standard: '标准', strong: '健壮',
+}
+
+function traitText(value: unknown): string {
+  if (value == null) return ''
+  const name = typeof value === 'object' ? (value as { name?: unknown }).name : value
+  const raw = typeof name === 'string' || typeof name === 'number' ? String(name) : JSON.stringify(value)
+  return TRAIT_VALUES[raw] ?? raw
+}
+
+/**
+ * 变化记录 → 按天几句话,新的在前。
+ * Reason: 投影会被连着触发,同一天同一项能记下好几条来回(如「骑行」加了又去掉四次);
+ * 只看当天的头和尾,来回之后没变的不提。
+ */
+export function personaStory(events: PersonaEvent[]): Array<{ day: string; lines: string[] }> {
+  const days = new Map<string, Map<string, { first: unknown; last: unknown }>>()
+  for (const event of [...events].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const day = dayKey(event.createdAt)
+    const traits = days.get(day) ?? new Map<string, { first: unknown; last: unknown }>()
+    days.set(day, traits)
+    const known = traits.get(event.traitKey)
+    traits.set(event.traitKey, { first: known ? known.first : event.before, last: event.after })
+  }
+  return [...days.entries()].reverse().flatMap(([day, traits]) => {
+    const lines = [...traits.entries()].flatMap(([key, { first, last }]) => {
+      const label = TRAIT_LABELS.find(([pattern]) => pattern.test(key))?.[1] ?? key
+      const from = traitText(first)
+      const to = traitText(last)
+      if (from === to) return []
+      if (!from) return [`${label}：${to}`]
+      return [to ? `${label}从${from}变成${to}` : `不再提${label}「${from}」`]
+    })
+    return lines.length ? [{ day, lines }] : []
+  })
 }
