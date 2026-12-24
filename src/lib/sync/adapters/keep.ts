@@ -477,7 +477,7 @@ function pointTimesMs(points: KeepPoint[], startMs: number, endMs: number): numb
   return times
 }
 
-/** Keep 解码后的轨迹点 → 标准 GPX(坐标为 GCJ-02,仅用于测距/分段,不做地图叠加)。 */
+/** Keep 解码后的轨迹点 → 标准 GPX(坐标为 GCJ-02 原值;画到地图上之前要转 WGS-84,见 lib/main-site/track-coordinates.ts)。 */
 function pointsToGPX(points: KeepPoint[], startMs: number, endMs: number, name: string): string | undefined {
   const valid = points.filter(p => p.latitude != null && p.longitude != null)
   const times = pointTimesMs(valid, startMs, endMs)
