@@ -9,9 +9,10 @@ import { cn } from '@/lib/utils'
 import { PersonaCompanion, type CompanionMood } from './PersonaCompanion'
 import { PersonaHistory } from './PersonaHistory'
 import {
-  MODEL_FILES,
+  MODEL_POSTER,
   TAG_SLOTS,
   buildChips,
+  fetchModelFile,
   raceGoalName,
   type PersonaLive,
   type PersonaPayload,
@@ -32,11 +33,14 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<PersonaTag | null>(null)
-  const [modelStatus, setModelStatus] = useState('模型加载中…')
+  const [model3d, setModel3d] = useState<{ ready: boolean; note: string }>({ ready: false, note: '3D 模型加载中' })
   const [reprojecting, setReprojecting] = useState(false)
   const [live, setLive] = useState<PersonaLive | null>(null)
 
   const mountRef = useRef<HTMLDivElement>(null)
+  // Reason: 场景只在挂载时建一次,那时的 data 永远是空的。模型通常比数据晚到,
+  // 要靠这个 ref 拿到最新的表情和体型,否则它们一直不生效。
+  const dataRef = useRef<PersonaPayload | null>(null)
   // three 对象经动态 import 获得,类型在卸载/应用回调间穿梭,统一收进一个 ref 包。
   const sceneRef = useRef<{
      
@@ -100,11 +104,16 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
     let cleanup: (() => void) | null = null
 
     const init = async () => {
+      // Reason: 模型和下面的程序同时下载,不排队。先挂一个空的 catch:它可能在 await 之前就失败,
+      // 那时还没人接,浏览器会报未处理的错误;真正的处理在后面 await 的地方。
+      const modelFile = fetchModelFile(data?.renderManifest.user.model ?? 'base')
+      modelFile.catch(() => {})
       // Reason: three + three-vrm 合计 ~700KB,动态 import 让它只随本面板加载,不进 dashboard 首包。
-      const [THREE, { OrbitControls }, { GLTFLoader }, { VRMLoaderPlugin, VRMUtils }] = await Promise.all([
+      const [THREE, { OrbitControls }, { GLTFLoader }, { MeshoptDecoder }, { VRMLoaderPlugin, VRMUtils }] = await Promise.all([
         import('three'),
         import('three/examples/jsm/controls/OrbitControls.js'),
         import('three/examples/jsm/loaders/GLTFLoader.js'),
+        import('three/examples/jsm/libs/meshopt_decoder.module.js'),
         import('@pixiv/three-vrm'),
       ])
       if (cancelled) return
@@ -151,12 +160,11 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
         setBone('rightLowerArm', -0.18)
       }
 
-      const loadVrm = async (url: string) => {
+      const parseVrm = async (file: ArrayBuffer) => {
         const loader = new GLTFLoader()
+        loader.setMeshoptDecoder(MeshoptDecoder)
         loader.register(parser => new VRMLoaderPlugin(parser))
-        const gltf = await loader.loadAsync(url, e => {
-          if (e.total) setModelStatus(`模型加载中 ${Math.round((e.loaded / e.total) * 100)}%`)
-        })
+        const gltf = await loader.parseAsync(file, '')
         return gltf.userData.vrm
       }
 
@@ -175,15 +183,7 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
       }
 
       try {
-        const model = data?.renderManifest.user.model ?? 'base'
-        const url = MODEL_FILES[model] ?? MODEL_FILES.base
-        try {
-          vrm = await loadVrm(url)
-        } catch {
-          // 变体文件尚未制作 → 回落 base(renderManifest 契约允许前端降级)。
-          if (url !== MODEL_FILES.base) vrm = await loadVrm(MODEL_FILES.base)
-          else throw new Error('模型加载失败')
-        }
+        vrm = await parseVrm(await modelFile)
         if (cancelled) {
           VRMUtils.deepDispose(vrm.scene)
           return
@@ -191,9 +191,11 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
         VRMUtils.rotateVRM0(vrm)
         scene.add(vrm.scene)
         applyRelaxedPose()
-        setModelStatus('')
+        setModel3d({ ready: true, note: '' })
       } catch (e) {
-        setModelStatus(`模型加载失败:${e instanceof Error ? e.message : '未知错误'}`)
+        if (cancelled) return
+        console.error('[persona] 3D 模型加载失败:', e)
+        setModel3d({ ready: false, note: '3D 没加载出来，先看静态图' })
       }
 
       sceneRef.current = {
@@ -205,7 +207,7 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
           renderer.domElement.remove()
         },
       }
-      if (data) applyManifest(data.renderManifest.user)
+      if (dataRef.current) applyManifest(dataRef.current.renderManifest.user)
 
       const clock = new THREE.Clock()
       renderer.setAnimationLoop(() => {
@@ -250,7 +252,11 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
       }
     }
 
-    void init().catch(e => setModelStatus(`3D 初始化失败:${e instanceof Error ? e.message : '未知错误'}`))
+    void init().catch(e => {
+      if (cancelled) return
+      console.error('[persona] 3D 初始化失败:', e)
+      setModel3d({ ready: false, note: '这里显示不了 3D，先看静态图' })
+    })
     return () => {
       cancelled = true
       cleanup?.()
@@ -260,13 +266,14 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
   }, [])
 
   useEffect(() => {
+    dataRef.current = data
     if (data) sceneRef.current?.applyManifest(data.renderManifest.user)
   }, [data])
 
   const manifest = data?.renderManifest
   const companionMood: CompanionMood = manifest?.companion.sprite ?? 'neutral'
   const chips = data ? buildChips(data.traits) : []
-  // 日子已经过了的比赛不再飘在旁边;在「PR 伙伴 · 它记住的」里可以让它忘掉
+  // 日子已经过了的比赛不再飘在旁边;「PR 伙伴 · 它记住的」里当成经历列着
   const tags = (manifest?.tags ?? []).filter(tag => !isPastGoal(tag.type, tag.content))
 
   return (
@@ -295,10 +302,20 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
         >
           <div ref={mountRef} className="absolute inset-0" />
 
-          {modelStatus && (
-            <div className="text-muted-foreground absolute inset-0 flex items-center justify-center text-sm">
-              {modelStatus}
-            </div>
+          {/* Reason: 静态图盖在 3D 画面上面再淡出,换过去时不会闪一下空白。宽度按图的比例走,窄屏和 3D 画面一样裁两边。 */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={MODEL_POSTER}
+            alt=""
+            className={cn(
+              'pointer-events-none absolute top-0 left-1/2 h-full w-auto max-w-none -translate-x-1/2 transition-opacity duration-300',
+              model3d.ready && 'opacity-0',
+            )}
+          />
+          {model3d.note && (
+            <p className="pr-meta absolute top-2 left-1/2 max-w-[80%] -translate-x-1/2 text-center" role="status">
+              {model3d.note}
+            </p>
           )}
 
           {live?.enabled && live.online && live.doing && (

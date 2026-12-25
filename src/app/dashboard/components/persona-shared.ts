@@ -37,11 +37,26 @@ export interface PersonaLive {
   listening: string | null
 }
 
-/** 模型变体 → 静态资源;变体文件缺失时加载侧回落 base。 */
-export const MODEL_FILES: Record<string, string> = {
-  base: '/persona/avatar-c.vrm',
+/**
+ * 模型变体 → 静态资源;变体文件缺失时回落 base。
+ * 都是 scripts/compress-avatar.ts 压过的。该目录是 immutable 长缓存,换模型必须换文件名。
+ */
+const MODEL_FILES: Record<string, string> = {
+  base: '/persona/avatar-c.2.vrm',
   'body-slim': '/persona/avatar-c-slim.vrm',
   'body-strong': '/persona/avatar-c-strong.vrm',
+}
+
+/** 模型没下完时垫着的静态图:用面板同一个机位渲染,高度铺满时和 3D 画面重合。 */
+export const MODEL_POSTER = '/persona/avatar-c.2.webp'
+
+/** 下载模型文件。变体还没制作时退回 base(renderManifest 契约允许前端降级)。 */
+export async function fetchModelFile(model: string): Promise<ArrayBuffer> {
+  const url = MODEL_FILES[model] ?? MODEL_FILES.base
+  const res = await fetch(url)
+  if (res.ok) return res.arrayBuffer()
+  if (url !== MODEL_FILES.base) return fetchModelFile('base')
+  throw new Error(`HTTP ${res.status}`)
 }
 
 /** 气泡槽位:左右交替、错落分布,最多 10 个(与投影端 tags 上限一致)。 */
