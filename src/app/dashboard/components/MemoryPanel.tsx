@@ -5,11 +5,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { useToast } from '@/components/ui/toast'
 import { dayText } from '@/lib/humanize'
 import {
-  certaintyText, evidenceLines, isPastGoal, MEMORY_GROUPS, memoryQuestion, memoryText, type MemoryEvidence,
+  certaintyText, evidenceLines, isPastGoal, MEMORY_GROUPS, memoryQuestion, memoryText, pastGoalResults,
+  type MemoryEvidence,
 } from '@/lib/pr-text'
 
 import { MemoryEditor } from './MemoryEditor'
-import { OpenRow } from './panel-parts'
+import { OpenRow, useActivityNames } from './panel-parts'
 import { EmptyState, LoadingState } from './shared'
 
 interface MemoryItem {
@@ -26,7 +27,7 @@ interface MemoryItem {
 const EVIDENCE_SHOWN = 3
 
 /**
- * 它记住的:先问拿不准的,再列已经当真的,过了期的单独放最后。
+ * 它记住的:先问拿不准的,再列已经当真的,日子过了的比赛放最后,当成经历看。
  * 每条平时只有一句话;依据、把握和改动入口点开才出现。
  */
 export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: number) => void }) {
@@ -36,6 +37,7 @@ export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: numb
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const activities = useActivityNames()
 
   const fetchMemories = useCallback(async () => {
     try {
@@ -118,6 +120,15 @@ export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: numb
     />
   )
 
+  const detail = (memory: MemoryItem) => (editing === memory.id ? editor(memory) : (
+    <MemoryDetail
+      memory={memory}
+      busy={busyId === memory.id}
+      onEdit={() => setEditing(memory.id)}
+      onForget={() => void forget(memory.id)}
+    />
+  ))
+
   if (!memories.length) {
     return <EmptyState line="它还没记住什么。跟它聊聊你的比赛、伤病和习惯，它会先来这里跟你确认。" />
   }
@@ -157,14 +168,7 @@ export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: numb
           <h3 className="pr-label mb-1">{group.title}</h3>
           {group.items.map(memory => (
             <OpenRow key={memory.id} summary={<span className="pr-say">{memoryText(memory.content)}</span>}>
-              {editing === memory.id ? editor(memory) : (
-                <MemoryDetail
-                  memory={memory}
-                  busy={busyId === memory.id}
-                  onEdit={() => setEditing(memory.id)}
-                  onForget={() => void forget(memory.id)}
-                />
-              )}
+              {detail(memory)}
             </OpenRow>
           ))}
         </section>
@@ -173,13 +177,23 @@ export function MemoryPanel({ onPendingChange }: { onPendingChange: (count: numb
       {past.length > 0 && (
         <section>
           <h3 className="pr-label">已经过去的</h3>
-          <p className="pr-note mt-1">日子都过了，留着它可能还会提起。</p>
-          {past.map(memory => (
-            <div key={memory.id} className="pr-item flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3">
-              <span className="pr-say min-w-0 flex-1 basis-64" style={{ color: 'var(--pr-text-2)' }}>{memoryText(memory.content)}</span>
-              <ForgetButton busy={busyId === memory.id} onForget={() => void forget(memory.id)} />
-            </div>
-          ))}
+          <p className="pr-note mt-1">PR 知道这些日子过了，只当成你的经历，不会再提醒你去准备。</p>
+          {past.map(memory => {
+            const results = pastGoalResults(memory.content, activities)
+            return (
+              <OpenRow
+                key={memory.id}
+                summary={(
+                  <>
+                    <span className="pr-say">{memoryText(memory.content)}</span>
+                    {results.length > 0 && <span className="pr-note mt-1 block">那天：{results.join('；')}</span>}
+                  </>
+                )}
+              >
+                {detail(memory)}
+              </OpenRow>
+            )
+          })}
         </section>
       )}
     </div>

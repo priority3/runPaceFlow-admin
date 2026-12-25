@@ -9,7 +9,8 @@ import {
   dayText, daysUntil, deviceText, jobOutcome, kmText, manualRunText, minutesText, pageText, paceText, whenText,
 } from '../src/lib/humanize'
 import {
-  evidenceLines, isPastGoal, isTemplate, memoryLabel, memoryQuestion, memoryText, templateGist,
+  evidenceLines, isPastGoal, isTemplate, memoryLabel, memoryQuestion, memoryText, pastGoalResults,
+  templateGist,
 } from '../src/lib/pr-text'
 import { buildCron, describeSchedule, parseSchedule } from '../src/lib/schedule-text'
 
@@ -126,6 +127,19 @@ check('过期的目标认得出来,没写日期的不算过期', () => {
   assert.equal(isPastGoal('goal', PENDING, NOW), false)
   assert.equal(isPastGoal('goal', `用户赛事计划已结束或取消：某城半马；日期：待确认；地点：待确认；距离：待确认。${RACE_TAIL}`, NOW), true)
   assert.equal(isPastGoal('injury', '用户 2026-10-18 扭了脚。', NOW), false)
+})
+
+check('过了的比赛带上那天实际跑了多少', () => {
+  const goal = '用户计划参加两场半马：2026-10-18 在甲城、2026-10-25 在乙城。'
+  const activities = {
+    // UTC 还是 17 日,东八区已经是 18 日早上
+    a: { title: '户外跑步', distance: 21540, startTime: '2026-10-17T23:30:15Z' },
+    b: { title: '户外步行', distance: 3000, startTime: '2026-10-18T10:00:00+08:00' },
+    c: { title: '户外跑步', distance: 5000, startTime: '2026-10-24T08:00:00+08:00' },
+  }
+  assert.deepEqual(pastGoalResults(goal, activities, NOW), ['10 月 18 日 户外跑步 21.5 公里', '10 月 25 日 没有运动记录'])
+  assert.deepEqual(pastGoalResults(goal, {}, NOW), [], '活动没读到时不能说成没有记录')
+  assert.deepEqual(pastGoalResults(PENDING, activities, NOW), [])
 })
 
 check('证据:新的在前,同一句话只留最近一次', () => {
