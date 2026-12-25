@@ -46,8 +46,8 @@ export async function prAgentFetch(path: string, init: RequestInit = {}): Promis
  * 保留:method、查询串、请求体(含 multipart 上传)、Content-Type;
  * 剥掉:本仓的 Cookie(对 pr-agent 无意义,且避免把本仓会话泄漏出去)。
  *
- * Reason: 转发 body 必须带 duplex:'half'(Node 18+ 的 fetch 要求流式 body 显式声明),
- * 否则带体请求会抛 "RequestInit: duplex option is required"。
+ * Reason: 请求体先读完再发,不用流转发。对方回 401 时 fetch 要重放请求体,流没法重放,
+ * 会抛 "expected non-null body source" —— 明明是密钥不对,页面上却显示「不可达」。
  */
 export async function proxyToPrAgent(request: Request, path: string): Promise<Response> {
   const search = new URL(request.url).search
@@ -61,8 +61,8 @@ export async function proxyToPrAgent(request: Request, path: string): Promise<Re
     const upstream = await prAgentFetch(`${path}${search}`, {
       method: request.method,
       headers,
-      ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
-    } as RequestInit)
+      ...(hasBody ? { body: await request.arrayBuffer() } : {}),
+    })
 
     // 原样回传状态码与体;pr-agent 的 4xx/5xx 语义直接透出,不在这里改写。
     const responseHeaders = new Headers()

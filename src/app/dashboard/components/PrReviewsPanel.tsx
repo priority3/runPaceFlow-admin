@@ -1,193 +1,159 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { MessageSquareText, RefreshCw } from 'lucide-react'
 
-import { formatDateTime } from '@/lib/utils'
 import { useToast } from '@/components/ui/toast'
+import { dayKey, dayText } from '@/lib/humanize'
+import { isTemplate } from '@/lib/pr-text'
 
+import { useActivityNames } from './panel-parts'
+import { PrWord, type Word } from './PrWord'
 import { EmptyState, LoadingState } from './shared'
 
-interface ReviewSummary {
-  id: string
-  kind: string
-  subjectId: string
-  activityId: string | null
-  content: string
-  model: string
-  provider: string | null
-  createdAt: string
-}
+type Filter = 'all' | 'pr_recovery_review' | 'pr_activity_review' | 'weekly'
 
-const KIND_LABEL: Record<string, string> = {
-  pr_recovery_review: '晨间反思',
-  pr_activity_review: '跑后复盘',
-  pr_weekly_review: '周总结',
+const FILTERS: Array<{ id: Filter; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'pr_recovery_review', label: '晨间反思' },
+  { id: 'pr_activity_review', label: '跑后复盘' },
+  { id: 'weekly', label: '每周' },
+]
+
+const PAGE = 20
+/** 接口单次最多给 50 条。 */
+const MAX = 50
+
+function inFilter(word: Word, filter: Filter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'weekly') return word.kind === 'pr_weekly_review' || word.kind === 'diary'
+  return word.kind === filter
 }
 
 /**
- * PR 说过的话是全站唯一一处复盘视图（原先「运动数据」页还有一份带写操作的副本）。
- * 重生成与 RPE 反馈随那份副本一起搬到这里，避免同一份 review 出现两个入口。
+ * 它说过的:复盘和日记并成一条时间线,按天归组。
+ *
+ * 模型没连上时,PR 会用固定句式顶上。那些不是它真说的话,默认收起来只报个数;
+ * 跑后复盘例外 —— 那是找到「重写」和「说说体感」的唯一入口,压成一行留着。
  */
 export function PrReviewsPanel() {
   const { success, error: toastError } = useToast()
-  const [reviews, setReviews] = useState<ReviewSummary[]>([])
+  const names = useActivityNames()
+  const [words, setWords] = useState<Word[]>([])
+  const [limit, setLimit] = useState(PAGE)
+  const [reachedEnd, setReachedEnd] = useState(false)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [showTemplates, setShowTemplates] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [regeneratingId, setRegeneratingId] = useState<string | null>(null)
-  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, { rpe: string; note: string }>>({})
-  const [savingFeedbackId, setSavingFeedbackId] = useState<string | null>(null)
+  const [writingWeekly, setWritingWeekly] = useState(false)
 
-  const fetchReviews = useCallback(async () => {
-    setLoading(true)
+  const fetchWords = useCallback(async () => {
     try {
-      const res = await fetch('/api/activities/reviews?limit=20', { cache: 'no-store' })
-      if (res.ok) {
-        const data = await res.json()
-        setReviews(data.reviews ?? [])
-        setLoadError(null)
-      } else {
-        setLoadError(`加载反思失败 (HTTP ${res.status})`)
-      }
+      const [reviewsRes, diaryRes] = await Promise.all([
+        fetch(`/api/activities/reviews?limit=${limit}`, { cache: 'no-store' }),
+        fetch('/api/pr/diary?limit=12', { cache: 'no-store' }),
+      ])
+      if (!reviewsRes.ok) throw new Error(`HTTP ${reviewsRes.status}`)
+      const reviews: Word[] = (await reviewsRes.json()).reviews ?? []
+      // 日记读不到不该拖垮整页,少了它复盘照样能看
+      const diary: Word[] = diaryRes.ok
+        ? ((await diaryRes.json()).entries ?? []).map((entry: Word) => ({ ...entry, kind: 'diary', activityId: null }))
+        : []
+      const ended = reviews.length < limit
+      const oldest = reviews.at(-1)?.createdAt ?? ''
+      setReachedEnd(ended)
+      setWords([...reviews, ...diary.filter(entry => ended || entry.createdAt >= oldest)]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+      setLoadError(null)
     } catch (e) {
-      setLoadError(`加载反思失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      setLoadError(`没读出来：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setLoading(false)
-  }, [])
+  }, [limit])
 
   useEffect(() => {
-    void Promise.resolve().then(fetchReviews)
-    // 生成周总结会新增一条 review，由 PrOpsPanel 广播刷新
-    const onRefresh = () => void fetchReviews()
-    window.addEventListener('pr:reviews-refresh', onRefresh)
-    return () => window.removeEventListener('pr:reviews-refresh', onRefresh)
-  }, [fetchReviews])
+    void Promise.resolve().then(fetchWords)
+  }, [fetchWords])
 
-  const regenerateReview = async (activityId: string) => {
-    setRegeneratingId(activityId)
+  async function writeWeekly() {
+    setWritingWeekly(true)
     try {
-      const res = await fetch('/api/activities/reviews/regenerate', {
+      const res = await fetch('/api/pr/weekly-review', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activityId }),
+        body: JSON.stringify({ force: true }),
       })
-      if (res.ok) success('已重新生成复盘')
-      else toastError('重生成失败，请稍后再试')
-      await fetchReviews()
-    } catch {
-      toastError('重生成失败，请检查网络')
-    } finally {
-      setRegeneratingId(null)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      success('这周的总结写好了')
+      await fetchWords()
+    } catch (e) {
+      toastError(`周总结没写成：${e instanceof Error ? e.message : '网络错误'}`)
     }
-  }
-
-  const submitFeedback = async (activityId: string) => {
-    const draft = feedbackDrafts[activityId]
-    if (!draft?.rpe && !draft?.note) return
-    setSavingFeedbackId(activityId)
-    try {
-      const res = await fetch('/api/activities/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          activityId,
-          rpe: draft.rpe ? Number(draft.rpe) : null,
-          note: draft.note,
-        }),
-      })
-      if (res.ok) {
-        success('体感反馈已记下')
-        setFeedbackDrafts(prev => ({ ...prev, [activityId]: { rpe: '', note: '' } }))
-        await fetchReviews()
-      } else {
-        toastError('反馈保存失败')
-      }
-    } catch {
-      toastError('反馈保存失败，请检查网络')
-    } finally {
-      setSavingFeedbackId(null)
-    }
+    setWritingWeekly(false)
   }
 
   if (loading) return <LoadingState />
+  if (loadError && !words.length) {
+    return <EmptyState line={loadError} action={<button type="button" className="pr-btn" onClick={fetchWords}>再试一次</button>} />
+  }
+
+  const matched = words.filter(word => inFilter(word, filter))
+  const isFiller = (word: Word) => word.kind !== 'pr_activity_review' && isTemplate(word)
+  const fillerCount = matched.filter(isFiller).length
+  const visible = showTemplates ? matched : matched.filter(word => !isFiller(word))
+
+  const days: Array<{ key: string; words: Word[] }> = []
+  for (const word of visible) {
+    const key = dayKey(word.createdAt)
+    if (days.at(-1)?.key === key) days.at(-1)?.words.push(word)
+    else days.push({ key, words: [word] })
+  }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="pr-title flex items-center gap-2"><MessageSquareText className="h-4 w-4" /> PR 最近的话</h3>
-        <button type="button" onClick={fetchReviews} className="pr-btn h-8 text-xs">
-          <RefreshCw className="h-3 w-3" /> 刷新
+    <div className="pr-read">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="看哪一类">
+          {FILTERS.map(item => (
+            <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className="pr-choice">
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => void writeWeekly()} disabled={writingWeekly} className="pr-link">
+          {writingWeekly ? '正在写…' : '现在写一份周总结'}
         </button>
       </div>
 
-      {loadError && <p className="pr-meta">{loadError}</p>}
-
-      {reviews.length ? (
-        <div>
-          {reviews.map(review => (
-            <div key={review.id} className="pr-row py-4">
-              <div className="pr-row-main">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="pr-tag">{KIND_LABEL[review.kind] ?? review.kind}</span>
-                  <span className="pr-meta">{review.subjectId}</span>
-                  <span className="pr-meta">{review.provider === 'local-rule' ? '规则兜底' : review.model}</span>
-                  <span className="pr-meta ml-auto">{formatDateTime(review.createdAt)}</span>
-                  {review.activityId && (
-                    <button
-                      type="button"
-                      onClick={() => regenerateReview(review.activityId as string)}
-                      disabled={regeneratingId === review.activityId}
-                      className="pr-btn h-7 px-2 text-xs"
-                      title="重生成复盘"
-                    >
-                      <RefreshCw className={regeneratingId === review.activityId ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
-                      重生成
-                    </button>
-                  )}
-                </div>
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{review.content}</p>
-
-                {review.activityId && (
-                  <div className="mt-4 grid gap-2 border-t pt-3 sm:grid-cols-[96px_1fr_auto]" style={{ borderColor: 'var(--pr-line)' }}>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={feedbackDrafts[review.activityId]?.rpe ?? ''}
-                      onChange={(e) => setFeedbackDrafts(prev => ({
-                        ...prev,
-                        [review.activityId as string]: { rpe: e.target.value, note: prev[review.activityId as string]?.note ?? '' },
-                      }))}
-                      placeholder="RPE"
-                      className="pr-field h-9 px-3 text-sm outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={feedbackDrafts[review.activityId]?.note ?? ''}
-                      onChange={(e) => setFeedbackDrafts(prev => ({
-                        ...prev,
-                        [review.activityId as string]: { rpe: prev[review.activityId as string]?.rpe ?? '', note: e.target.value },
-                      }))}
-                      placeholder="补充体感、疼痛、备注"
-                      className="pr-field h-9 px-3 text-sm outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => submitFeedback(review.activityId as string)}
-                      disabled={savingFeedbackId === review.activityId}
-                      className="pr-btn pr-btn-primary h-9"
-                    >
-                      {savingFeedbackId === review.activityId ? '保存中' : '保存反馈'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <EmptyState line="还没有反思。每天健康数据上报后，PR 会写一条晨间反思。" />
+      {visible.some(isTemplate) && (
+        <p className="pr-note mt-4">标着「固定句式」的，是当时模型没连上，按模板拼出来的。</p>
       )}
+      {loadError && <p className="pr-error mt-4">{loadError}</p>}
+
+      {days.length === 0 && <EmptyState line={filter === 'all' ? '它还没说过什么。同步到运动或收到身体数据后，它就会开口。' : '这一类它还没说过什么。'} />}
+      {days.map(day => (
+        <section key={day.key} className="mt-8">
+          <h3 className="pr-label">{dayText(`${day.key}T12:00:00+08:00`)}</h3>
+          {day.words.map(word => (
+            <PrWord
+              key={word.id}
+              word={word}
+              activity={word.activityId ? names[word.activityId] : undefined}
+              onChanged={fetchWords}
+            />
+          ))}
+        </section>
+      ))}
+
+      <div className="mt-8 flex flex-wrap items-center gap-6">
+        {!reachedEnd && limit < MAX && (
+          <button type="button" onClick={() => setLimit(MAX)} className="pr-btn">看更早的</button>
+        )}
+        {fillerCount > 0 && (
+          <button type="button" onClick={() => setShowTemplates(!showTemplates)} className="pr-link">
+            {showTemplates ? '收起固定句式的内容' : `还有 ${fillerCount} 条固定句式的反思和总结，看看`}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

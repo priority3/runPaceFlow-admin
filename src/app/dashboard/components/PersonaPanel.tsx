@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RefreshCw, Sparkles } from 'lucide-react'
 
+import { spaced, whenText } from '@/lib/humanize'
+import { certaintyText, isPastGoal, memoryLabel, memoryText, MEMORY_TYPE_TEXT } from '@/lib/pr-text'
 import { cn } from '@/lib/utils'
 
 import { PersonaCompanion, type CompanionMood } from './PersonaCompanion'
@@ -10,15 +11,14 @@ import { PersonaHistory } from './PersonaHistory'
 import {
   MODEL_FILES,
   TAG_SLOTS,
-  TAG_TYPE_CLASS,
-  TAG_TYPE_LABEL,
   buildChips,
   raceGoalName,
   type PersonaLive,
   type PersonaPayload,
   type PersonaTag,
 } from './persona-shared'
-import { CollapsibleSection } from './shared'
+import { Reveal } from './panel-parts'
+import { PanelHeader } from './shared'
 
 /**
  * 数字分身面板:three.js + VRM 渲染用户分身,周围浮动「已生效记忆」tag 气泡,
@@ -49,6 +49,7 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
     setLoading(true)
     try {
       const res = await fetch('/api/persona', { cache: 'no-store' })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const json = await res.json()
       setData((json.persona as PersonaPayload) ?? null)
       setError(null)
@@ -63,10 +64,10 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
     setReprojecting(true)
     try {
       const res = await fetch('/api/persona/reproject', { method: 'POST' })
-      if (!res.ok) throw new Error(`重投影失败(${res.status})`)
+      if (!res.ok) throw new Error(`没更新成（HTTP ${res.status}）`)
       await fetchPersona()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '重投影失败')
+      setError(e instanceof Error ? e.message : '没更新成')
     }
     setReprojecting(false)
   }, [fetchPersona])
@@ -265,52 +266,25 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
   const manifest = data?.renderManifest
   const companionMood: CompanionMood = manifest?.companion.sprite ?? 'neutral'
   const chips = data ? buildChips(data.traits) : []
+  // 日子已经过了的比赛不再飘在旁边;在「PR 伙伴 · 它记住的」里可以让它忘掉
+  const tags = (manifest?.tags ?? []).filter(tag => !isPastGoal(tag.type, tag.content))
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8 space-y-6">
-      <header className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold">数字分身</h2>
-          <p className="text-muted-foreground text-xs mt-1">
-            由 PR 已生效的记忆与身体数据投影而成
-            {data ? ` · 更新于 ${new Date(data.updatedAt).toLocaleString('zh-CN')}` : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={reproject}
-            disabled={reprojecting}
-            className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50 transition-colors"
-            title="让 pr-agent 立即重算一次投影(跳过输入指纹短路)"
-          >
-            <Sparkles className={cn('h-4 w-4', reprojecting && 'animate-pulse')} />
-            {reprojecting ? '投影中…' : '重投影'}
+      <PanelHeader
+        title="数字分身"
+        description={`PR 眼里的你，记忆和身体数据变了它就跟着变${data ? spaced(` · ${whenText(data.updatedAt)}更新`) : ''}`}
+        action={(
+          <button type="button" onClick={reproject} disabled={reprojecting || loading} className="pr-btn">
+            {reprojecting ? '更新中' : '现在更新'}
           </button>
-          <button
-            type="button"
-            onClick={fetchPersona}
-            disabled={loading}
-            className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50 transition-colors"
-          >
-            <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
-            刷新
-          </button>
-        </div>
-      </header>
+        )}
+      />
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          数据加载失败:{error}
-        </div>
+        <p className="pr-error">分身没读出来：{error} <button type="button" onClick={fetchPersona} className="pr-link ml-2">再试一次</button></p>
       )}
-
-      {!loading && !error && !data && (
-        <div className="bg-card text-muted-foreground rounded-lg border p-8 text-center text-sm shadow-sm">
-          还没有分身投影。点右上「重投影」让 pr-agent 立即生成一份;若持续为空,
-          检查本仓的 <code className="bg-muted rounded px-1">PR_AGENT_URL / PR_AGENT_TOKEN</code> 是否已配置(未接通时 PR 面板同样不可用)。
-        </div>
-      )}
+      {!loading && !error && !data && <p className="pr-note">还没有生成过，点右上角「现在更新」。</p>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div
@@ -333,7 +307,7 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
               title={live.app ?? undefined}
             >
               <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-              正在:{live.doing}
+              正在{live.doing}
               {live.listening ? ` · ${live.listening}` : ''}
             </div>
           )}
@@ -343,24 +317,21 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
               className="bg-background/95 absolute top-14 left-[26%] rotate-[-3deg] rounded-md border px-3 py-1.5 text-center shadow-sm"
               title="有进行中的赛事目标"
             >
-              <p className="text-[10px] tracking-widest text-muted-foreground">RACE</p>
-              <p className="text-xs font-medium">{raceGoalName(data?.traits ?? []) ?? '备赛中'}</p>
+              <p className="pr-meta">正在备赛</p>
+              <p className="text-xs font-medium">{raceGoalName(data?.traits ?? []) ?? '一场比赛'}</p>
             </div>
           )}
 
-          {manifest?.tags.map((tag, index) => (
+          {tags.map((tag, index) => (
             <button
               key={tag.id}
               type="button"
               onClick={() => setSelected(tag)}
               style={TAG_SLOTS[index] ?? TAG_SLOTS[TAG_SLOTS.length - 1]}
-              className={cn(
-                'absolute animate-pulse-none rounded-full border px-3 py-1.5 text-xs font-medium shadow-sm transition-transform hover:scale-105',
-                TAG_TYPE_CLASS[tag.type] ?? 'border-slate-300 bg-slate-50 text-slate-700',
-                selected?.id === tag.id && 'ring-2 ring-offset-1 ring-slate-400',
-              )}
+              aria-pressed={selected?.id === tag.id}
+              className="pr-choice pr-choice--solid absolute"
             >
-              {tag.label}
+              {memoryLabel(tag.content)}
             </button>
           ))}
 
@@ -388,40 +359,23 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
           )}
         </div>
 
-        <div className="bg-card rounded-lg border p-4 shadow-sm">
+        <div className="py-4">
           {selected ? (
             <div className="space-y-3">
-              <span
-                className={cn(
-                  'inline-block rounded border px-1.5 py-0.5 text-xs',
-                  TAG_TYPE_CLASS[selected.type] ?? 'border-slate-300 bg-slate-50 text-slate-700',
-                )}
-              >
-                {TAG_TYPE_LABEL[selected.type] ?? selected.type}
-              </span>
-              <p className="text-sm leading-relaxed">{selected.content}</p>
-              <p className="text-muted-foreground text-xs">置信 {selected.confidence.toFixed(2)} · 已生效记忆</p>
-              <button
-                type="button"
-                onClick={onOpenPr}
-                className="w-full rounded-md border px-3 py-1.5 text-sm hover:bg-muted transition-colors"
-              >
-                去 PR 伙伴面板管理
-              </button>
+              <p className="pr-label">{MEMORY_TYPE_TEXT[selected.type] ?? selected.type}</p>
+              <p className="pr-lead">{memoryText(selected.content)}</p>
+              <p className="pr-note">{certaintyText(selected.confidence)}。</p>
+              <button type="button" onClick={onOpenPr} className="pr-link">不对？去 PR 伙伴里改</button>
             </div>
           ) : (
-            <p className="text-muted-foreground py-8 text-center text-sm">
-              点击人物周围的气泡
-              <br />
-              查看这条记忆的详情
-            </p>
+            <p className="pr-note">{tags.length ? '点一下人物旁边的标签，看它记住的是什么。' : error ? '' : '它记住你的习惯和目标后，会飘在人物旁边。'}</p>
           )}
         </div>
       </div>
 
-      <CollapsibleSection title="成长回放 · 分身特征变更史" defaultOpen={false}>
+      <Reveal label="变化记录" openLabel="收起变化记录">
         <PersonaHistory />
-      </CollapsibleSection>
+      </Reveal>
     </div>
   )
 }

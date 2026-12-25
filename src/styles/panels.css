@@ -1,0 +1,109 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   面板阅读层:页内分区、一句话正文、按需展开、小柱图。
+   从 globals.css 分出来只为守住单文件 500 行;变量和规则都沿用那边。
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* 正文有行宽上限,宽屏上一句话不会拉成一整行 */
+.pr-ui .pr-read { max-width: 46rem; }
+.pr-ui .pr-lead { font-size: 18px; line-height: 1.65; letter-spacing: -.01em; }
+.pr-ui .pr-say { font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+.pr-ui .pr-note { font-size: 12.5px; line-height: 1.65; color: var(--pr-text-2); }
+.pr-ui .pr-error { font-size: 13px; line-height: 1.65; color: var(--pr-danger); overflow-wrap: anywhere; }
+
+/* 页内分区:下划线标签,不套胶囊底 */
+.pr-ui .pr-tabs {
+  display: flex; gap: 22px; border-bottom: 1px solid var(--pr-line);
+  overflow-x: auto; scrollbar-width: none;
+}
+.pr-ui .pr-tabs::-webkit-scrollbar { display: none; }
+.pr-ui .pr-tab {
+  flex: none; padding: 6px 0 10px; border: 0; border-bottom: 2px solid transparent;
+  background: none; font: inherit; font-size: 14px; white-space: nowrap;
+  color: var(--pr-text-2); transition: color .18s;
+}
+.pr-ui .pr-tab:hover { color: var(--pr-text); }
+.pr-ui .pr-tab[aria-selected='true'] { color: var(--pr-text); font-weight: 600; border-bottom-color: var(--pr-text); }
+.pr-ui .pr-tab-count { margin-left: 5px; font-size: 11px; font-weight: 500; color: var(--pr-muted); }
+
+/* 次要动作用文字链接,不跟正文抢 */
+.pr-ui .pr-link {
+  border: 0; background: none; padding: 4px 0; font: inherit; font-size: 12.5px;
+  color: var(--pr-text-2); text-decoration: underline; text-decoration-color: var(--pr-line-strong);
+  text-underline-offset: 4px; cursor: pointer; transition: color .18s;
+}
+.pr-ui .pr-link:hover { color: var(--pr-text); }
+.pr-ui .pr-link[disabled] { opacity: .4; pointer-events: none; }
+.pr-ui .pr-link--danger { color: var(--pr-danger); }
+
+/* 单选:筛选、体感打分、执行周期。选中 = 描边加粗;实心墨色留给「保存」这类动作,不混在一起 */
+.pr-ui .pr-choice {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 30px; padding: 0 11px;
+  border: 1px solid var(--pr-line-strong); border-radius: var(--pr-r-ctl);
+  background: none; font: inherit; font-size: 12.5px; color: var(--pr-text-2);
+  cursor: pointer; transition: background-color .18s, color .18s;
+}
+.pr-ui .pr-choice:hover { background: var(--pr-sel); color: var(--pr-text); }
+.pr-ui .pr-choice[aria-pressed='true'] { background: var(--pr-sel); border-color: var(--pr-text); box-shadow: inset 0 0 0 1px var(--pr-text); color: var(--pr-text); }
+/* 浮在人物上的标签要有底,不然和衣服的颜色混在一起 */
+.pr-ui .pr-choice--solid, .pr-ui .pr-choice--solid[aria-pressed='true'] { background: var(--pr-bg); }
+
+/* 开关:开 = 讯号色实心,关 = 空心;圆点位置也变,不只靠颜色 */
+.pr-ui .pr-switch {
+  position: relative; flex: none; width: 34px; height: 20px; padding: 0; border-radius: 9999px;
+  border: 1px solid var(--pr-line-strong); background: var(--pr-sel); cursor: pointer; transition: background-color .18s;
+}
+.pr-ui .pr-switch::after {
+  content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 9999px;
+  background: var(--pr-text-2); transition: transform .25s var(--pr-ease), background-color .18s;
+}
+.pr-ui .pr-switch[aria-checked='true'] { background: var(--pr-accent); border-color: transparent; }
+.pr-ui .pr-switch[aria-checked='true']::after { transform: translateX(14px); background: var(--pr-accent-ink); }
+.pr-ui .pr-switch[disabled] { opacity: .5; pointer-events: none; }
+
+/* 可点开的一行:整行是按钮,右侧箭头转向 */
+.pr-ui .pr-open-row {
+  display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 12px 0;
+  border: 0; background: none; font: inherit; text-align: left; color: var(--pr-text); cursor: pointer;
+}
+.pr-ui .pr-open-row > svg { flex: none; width: 14px; height: 14px; color: var(--pr-muted); transition: transform .2s; align-self: center; }
+.pr-ui .pr-open-row[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.pr-ui .pr-open-row:hover > svg { color: var(--pr-text); }
+.pr-ui .pr-item { border-bottom: 1px solid var(--pr-line); }
+.pr-ui .pr-item:last-child { border-bottom: 0; }
+.pr-ui .pr-item-body { padding: 0 0 16px; }
+
+/* 键值对:标签一列、内容一列 */
+.pr-ui .pr-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; font-size: 13.5px; line-height: 1.7; }
+.pr-ui .pr-facts dt { color: var(--pr-muted); }
+.pr-ui .pr-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* 小柱图:一种墨色,有数据的是柱,没数据的是基线上的一个点 */
+.pr-ui .pr-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.pr-ui .pr-column { position: relative; display: flex; flex-direction: column; align-items: center; outline: none; }
+.pr-ui .pr-column-plot { display: flex; align-items: flex-end; justify-content: center; width: 100%; padding: 0 1px; border-bottom: 1px solid var(--pr-line-strong); }
+.pr-ui .pr-column-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--pr-text-2); transition: background-color .18s; }
+.pr-ui .pr-column:is(:hover, :focus-visible) .pr-column-bar { background: var(--pr-text); }
+.pr-ui .pr-column-none { width: 4px; height: 4px; margin-bottom: 4px; border-radius: 9999px; background: var(--pr-line-strong); }
+.pr-ui .pr-column-label { margin-top: 6px; font-size: 11px; line-height: 1.4; color: var(--pr-muted); white-space: nowrap; }
+.pr-ui .pr-column-tip {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 10; transform: translateX(-50%);
+  display: none; padding: 5px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  background: var(--pr-text); color: var(--pr-bg); font-size: 12px; line-height: 1.5;
+}
+.pr-ui .pr-column:is(:hover, :focus-visible) .pr-column-tip { display: block; }
+/* 两头的提示往里靠,不会被容器裁掉 */
+.pr-ui .pr-column:nth-child(-n + 2) .pr-column-tip { left: 0; transform: none; }
+.pr-ui .pr-column:nth-last-child(-n + 2) .pr-column-tip { left: auto; right: 0; transform: none; }
+
+/* 排行:名字和数字一行,下面一条细柱表示多少 */
+.pr-ui .pr-bars { margin: 0; padding: 0; list-style: none; }
+.pr-ui .pr-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 16px; padding: 9px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.pr-ui .pr-bars i { grid-column: 1 / -1; height: 4px; min-width: 4px; border-radius: 0 2px 2px 0; background: var(--pr-text-2); }
+
+/* 小菜单 */
+.pr-ui .pr-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 10rem; padding: 4px;
+  border: 1px solid var(--pr-line-strong); border-radius: var(--pr-r-ctl); background: var(--pr-bg);
+}
+.pr-ui .pr-menu a { display: block; padding: 8px 10px; border-radius: 4px; font-size: 13px; color: var(--pr-text); text-decoration: none; }
+.pr-ui .pr-menu a:is(:hover, :focus-visible) { background: var(--pr-sel); }

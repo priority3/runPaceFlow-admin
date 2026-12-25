@@ -345,7 +345,8 @@
 .pr-ui .pr-pulse-cell { height: 12px; border-radius: 2px; }
 .pr-ui .pr-pulse-label { font-size: 12px; color: var(--pr-text-2); white-space: nowrap; }
 .pr-ui .pr-pulse-total { font-size: 12px; text-align: right; color: var(--pr-text-2); font-variant-numeric: tabular-nums; }
-.pr-ui .pr-pulse-axis { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; margin: 8px 0 0 66px; }
+/* 左右各让出标签列和合计列,日期才和上面的格子对齐 */
+.pr-ui .pr-pulse-axis { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; margin: 8px 46px 0 66px; }
 .pr-ui .pr-pulse-axis span { font-size: 11px; color: var(--pr-muted); text-align: center; white-space: nowrap; }
 .pr-ui .pr-timeline { position: relative; }
 .pr-ui .pr-timeline::before { content: ''; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 1px; background: var(--pr-line); }
@@ -375,18 +376,17 @@
 .pr-ui .pr-nav-item:hover .pr-nav-icon { color: var(--pr-text-2); }
 .pr-ui .pr-nav-item[aria-current='page'] .pr-nav-icon { color: var(--pr-text); }
 
-/* 窄屏:侧栏在文档流里,导航收成一行横向标签条,竖线改下划线 */
+/* 窄屏:导航排成四列两行,八项都看得见;工具挪到标题右边。每页顶上只占一小条,不用先滑过它 */
 @media (max-width: 519px) {
-  .pr-ui .pr-nav, .pr-ui .pr-nav-tools {
-    display: flex; flex-direction: row; flex-wrap: wrap; gap: 2px;
-    padding: 6px 12px;
-  }
-  .pr-ui .pr-nav-item, .pr-ui .pr-nav-tools .pr-nav-item {
-    width: auto; flex: none; padding: 6px 10px;
-  }
+  .pr-ui aside { position: relative; }
+  .pr-ui .pr-nav { display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 8px; }
+  .pr-ui .pr-nav-tools { position: absolute; top: 18px; right: 16px; display: flex; gap: 14px; padding: 0; border: 0; }
+  .pr-ui .pr-nav-item { justify-content: center; padding: 9px 0; font-size: 13.5px; }
+  .pr-ui .pr-nav-tools .pr-nav-item { padding: 4px 0; font-size: 12.5px; }
+  .pr-ui .pr-nav-icon { display: none; }
   .pr-ui .pr-nav-item[aria-current='page']::before {
-    left: 10px; right: 10px; top: auto; bottom: 0; transform: none;
-    width: auto; height: 2px;
+    left: 50%; right: auto; top: auto; bottom: 3px; transform: translateX(-50%);
+    width: 24px; height: 2px;
   }
 }
 
@@ -406,7 +406,7 @@
   height: 32px; padding: 0 12px;
   border: 1px solid var(--pr-line-strong); border-radius: var(--pr-r-ctl);
   background: var(--pr-bg); color: var(--pr-text);
-  font-size: 13px; font-weight: 500; cursor: pointer;
+  flex-shrink: 0; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color .18s, border-color .18s, transform .25s var(--pr-spring);
 }
 .pr-ui .pr-btn:hover { background: var(--pr-sel); }

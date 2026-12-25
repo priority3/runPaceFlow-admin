@@ -1,51 +1,38 @@
 'use client'
 
-import { Footprints, Target, Timer, TrendingUp } from 'lucide-react'
+import type { ActivityStats } from '@/lib/activity/dashboard-stats'
+import { kmText } from '@/lib/humanize'
 
 import { ActivityPulse } from './ActivityPulse'
-import { LoadingState, PanelHeader, StatCard } from './shared'
+import { LoadingState, PanelHeader } from './shared'
 
-interface ActivityStats {
-  total: { activities: number; distance: number; duration: number; elevation: number; averagePace: number }
-  thisWeek: { activities: number; distance: number; duration: number }
-  lastWeek: { activities: number; distance: number; duration: number }
-  thisMonth: { activities: number; distance: number; duration: number }
-  byType: {
-    running: { total: { activities: number; distance: number } }
-    cycling: { total: { activities: number; distance: number } }
-  }
-}
-
-/**
- * 概览只回答两件事:运动得怎么样、系统最近在忙什么。
- * 服务在线状态 / 系统资源 / 健康度全部归「系统监控」一处,这里不再重复摆一遍。
- */
-export function OverviewPanel({ stats, loading }: {
-  stats: ActivityStats | null
-  loading: boolean
-}) {
+/** 概览只回答两件事:最近动了多少、这些天发生了什么。服务在不在线归「系统监控」。 */
+export function OverviewPanel({ stats, loading }: { stats: ActivityStats | null; loading: boolean }) {
   if (loading) return <LoadingState />
 
-  const totalDistanceKm = stats ? (stats.total.distance / 1000).toFixed(1) : '0'
-  const weekDistanceKm = stats ? (stats.thisWeek.distance / 1000).toFixed(1) : '0'
-  const weekDelta = stats && stats.lastWeek.distance > 0
-    ? ((stats.thisWeek.distance - stats.lastWeek.distance) / stats.lastWeek.distance * 100).toFixed(0)
-    : null
+  const cells = stats ? [
+    { label: '这周', distance: stats.thisWeek.distance, count: stats.thisWeek.activities },
+    { label: '上周', distance: stats.lastWeek.distance, count: stats.lastWeek.activities },
+    { label: '这个月', distance: stats.thisMonth.distance, count: stats.thisMonth.activities },
+    { label: '一共', distance: stats.total.distance, count: stats.total.activities },
+  ] : []
 
   return (
-    <div className="px-4 py-6 sm:px-6 lg:px-8 space-y-6">
-      <PanelHeader
-        title="概览"
-        description="运动概况与最近活动 · 服务状态在系统监控里看"
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Footprints} label="总活动" value={String(stats?.total.activities ?? 0)} />
-        <StatCard icon={TrendingUp} label="总里程" value={`${totalDistanceKm} km`} />
-        <StatCard icon={Timer} label="本周里程" value={`${weekDistanceKm} km`} accent={weekDelta ? (Number(weekDelta) >= 0 ? 'green' : 'red') : undefined} />
-        <StatCard icon={Target} label="运动类型" value={`${stats?.byType.running.total.activities ?? 0} 跑 / ${stats?.byType.cycling.total.activities ?? 0} 骑`} />
+    <div className="px-4 py-6 sm:px-6 lg:px-8">
+      <PanelHeader title="概览" description="最近动了多少，这些天发生了什么" />
+      <div className="pr-read mb-10 grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-4">
+        {cells.map(cell => (
+          <div key={cell.label}>
+            <p className="pr-kpi-label">{cell.label}</p>
+            {cell.count > 0 ? (
+              <>
+                <p className="pr-kpi mt-1">{kmText(cell.distance).replace(' 公里', '')}<span className="ml-1 text-sm font-normal">公里</span></p>
+                <p className="pr-note mt-1">{cell.count} 次</p>
+              </>
+            ) : <p className="pr-say mt-2" style={{ color: 'var(--pr-text-2)' }}>{cell.label === '上周' ? '没动' : '还没动'}</p>}
+          </div>
+        ))}
       </div>
-
       <ActivityPulse />
     </div>
   )

@@ -56,7 +56,7 @@ Feature UI lives **next to its route in `src/app`**, not in `src/components`:
 - Framework entries stay lowercase: `page.tsx`, `layout.tsx`, `route.ts`, `actions.ts`.
 - Multi-export utility tsx modules are lowercase single words: `shared.tsx`, `toast.tsx`.
 - `src/lib` .ts files: lowercase, kebab-case when multi-word (`api-helpers.ts`, `dashboard-stats.ts`).
-- Known deviation (don't copy): `AnalyticsCharts.tsx` exports ten components (nine `*Section` + `HourlyHeatMap`) instead of matching its filename.
+- Small presentational pieces shared by several panels (`Tabs`, `OpenRow`, `Reveal`, `BarList`…) live together in `panel-parts.tsx`; anything with its own state or fetch gets its own file.
 
 ## Imports
 

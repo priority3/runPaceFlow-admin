@@ -16,6 +16,7 @@ import {
 
 import { logoutAction } from '@/app/actions'
 import type { ActivityStats } from '@/lib/activity/dashboard-stats'
+import type { MonitorData } from '@/lib/monitor'
 import type { StoredSetting } from '@/lib/store'
 
 import { ActivitiesPanel } from './components/ActivitiesPanel'
@@ -29,13 +30,6 @@ import { SettingsPanel } from './components/SettingsPanel'
 
 type Tab = 'overview' | 'pr' | 'persona' | 'activities' | 'analytics' | 'scheduler' | 'monitor' | 'settings'
 
-export interface MonitorData {
-  services: { name: string; status: string; responseTimeMs: number | null }[]
-  system: { nodeVersion: string; uptimeFormatted: string; memory: { heapUsedFormatted: string; heapTotalFormatted: string; rssFormatted: string } }
-  database: { connected: boolean; type: string; url: string }
-  auditLogs: { id: string; action: string; key: string | null; createdAt: string }[]
-}
-
 interface DashboardViewProps {
   settings: StoredSetting[]
 }
@@ -45,7 +39,7 @@ export function DashboardView({ settings }: DashboardViewProps) {
   const [stats, setStats] = useState<ActivityStats | null>(null)
   const [monitor, setMonitor] = useState<MonitorData | null>(null)
   const [loadingStats, setLoadingStats] = useState(true)
-  const [monitorLoading, setMonitorLoading] = useState(false)
+  const [monitorLoading, setMonitorLoading] = useState(true)
   const [statsError, setStatsError] = useState<string | null>(null)
   // Reason: 用 ref 记住"是否拿到过数据"。原写法在 setStats 的 updater 里再调
   // setLoadingStats(true) —— updater 在渲染阶段才执行,会把随后 setLoadingStats(false)
@@ -56,8 +50,10 @@ export function DashboardView({ settings }: DashboardViewProps) {
     // Reason: 仅首次（无数据）显示加载态；30s 轮询时保留已渲染内容，避免概览页周期性闪烁
     if (!hasStatsRef.current) setLoadingStats(true)
     try {
-      const res = await fetch('/api/stats', { cache: 'no-store' }).then(r => r.json())
-      setStats(res.stats)
+      const res = await fetch('/api/stats', { cache: 'no-store' })
+      // Reason: 出错时接口也回 JSON,不看状态码会把已经显示的数字清成空白,还不报错
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setStats((await res.json()).stats)
       hasStatsRef.current = true
       setStatsError(null)
     } catch (e) {
@@ -70,8 +66,8 @@ export function DashboardView({ settings }: DashboardViewProps) {
   const fetchMonitor = useCallback(async () => {
     setMonitorLoading(true)
     try {
-      const res = await fetch('/api/monitor', { cache: 'no-store' }).then(r => r.json())
-      setMonitor(res)
+      const res = await fetch('/api/monitor', { cache: 'no-store' })
+      if (res.ok) setMonitor(await res.json())
     } catch {
       // 拿不到时保留上次结果；首次失败由监控页空态承接,不再拖垮整个 dashboard
     } finally {
@@ -146,12 +142,12 @@ export function DashboardView({ settings }: DashboardViewProps) {
         </div>
       </aside>
 
-      <main className="pr-canvas-soft min-h-dvh">
+      <main className="min-h-dvh">
         {statsError && (tab === 'overview' || tab === 'activities') && (
           <div className="mx-4 mt-4 flex items-center justify-between gap-3 border-b py-3 text-sm sm:mx-6 lg:mx-8" style={{ borderColor: 'var(--pr-line)' }}>
             <span className="flex items-center gap-2">
               <span className="pr-status-dot pr-status-dot--warn" />
-              数据加载失败：{statsError}
+              运动统计没读出来：{statsError}
             </span>
             <button
               type="button"
@@ -159,7 +155,7 @@ export function DashboardView({ settings }: DashboardViewProps) {
               disabled={loadingStats}
               className="pr-btn pr-btn-danger h-8 shrink-0 text-xs"
             >
-              {loadingStats ? '重试中...' : '重试'}
+              {loadingStats ? '正在重试' : '再试一次'}
             </button>
           </div>
         )}
@@ -171,7 +167,7 @@ export function DashboardView({ settings }: DashboardViewProps) {
           {tab === 'activities' && <ActivitiesPanel stats={stats} loading={loadingStats} onOpenPr={() => setTab('pr')} />}
           {tab === 'analytics' && <AnalyticsPanel />}
           {tab === 'scheduler' && <SchedulerPanel />}
-          {tab === 'monitor' && <MonitorPanel monitor={monitor} loading={monitorLoading || monitor === null} />}
+          {tab === 'monitor' && <MonitorPanel monitor={monitor} loading={monitorLoading} onRetry={fetchMonitor} />}
           {tab === 'settings' && <SettingsPanel settings={settings} />}
         </div>
       </main>

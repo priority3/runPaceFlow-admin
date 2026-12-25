@@ -1,4 +1,5 @@
 import '@/styles/globals.css'
+import '@/styles/panels.css'
 
 import type { Metadata } from 'next'
 

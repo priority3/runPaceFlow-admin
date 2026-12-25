@@ -48,8 +48,11 @@ export async function listJobs(): Promise<SchedulerJob[]> {
   const db = getDb()
 
   const result = await db.execute('SELECT * FROM scheduler_jobs ORDER BY id')
+  // Reason: 已经摘掉的任务在表里还留着旧行(如 daily_report),本进程没有对应的执行函数;
+  // 列出来就是「能开关、能改时间、实际从不执行」的假任务。
+  const known = new Set(DEFAULT_JOBS.map(job => job.id))
 
-  return result.rows.map((row) => ({
+  return result.rows.filter(row => known.has(row.id as string)).map((row) => ({
     id: row.id as string,
     name: row.name as string,
     cronExpression: row.cron_expression as string,

@@ -2,6 +2,7 @@ import { desc, eq } from 'drizzle-orm'
 
 import { getActivitiesDb } from '@/lib/db/activities-client'
 import { activities, syncLogs } from '@/lib/db/activities-schema'
+import { cnMonthStartSec, cnWeekStartSec } from '@/lib/humanize'
 import { getRuntimeSettings } from '@/lib/runtime-config'
 
 export interface ActivityStats {
@@ -33,27 +34,6 @@ type ActivityRow = {
   duration: number
   distance: number
   elevationGain: number | null
-}
-
-// 以下日界(今天/本周/本月)都走容器时区,由 compose 的 TZ=Asia/Shanghai 决定。
-// 容器 TZ 未设时会退化成 UTC 日界(= 北京 08:00),清晨的活动会被归到前一天。
-function startOfToday(date = new Date()) {
-  const d = new Date(date)
-  d.setHours(0, 0, 0, 0)
-  return d
-}
-
-function startOfWeek(date = new Date()) {
-  const d = startOfToday(date)
-  const day = d.getDay()
-  d.setDate(d.getDate() - day)
-  return d
-}
-
-function startOfMonth(date = new Date()) {
-  const d = startOfToday(date)
-  d.setDate(1)
-  return d
 }
 
 function normalizeDate(value: Date | string): Date {
@@ -107,11 +87,11 @@ export async function getActivityStats(): Promise<ActivityStats> {
   const running = createBucket()
   const cycling = createBucket()
 
-  const now = new Date()
-  const weekStart = startOfWeek(now)
-  const lastWeekStart = new Date(weekStart)
-  lastWeekStart.setDate(lastWeekStart.getDate() - 7)
-  const monthStart = startOfMonth(now)
+  // Reason: 直接按东八区算,不跟容器的 TZ 走;一周从周一开始(原来从周日,周日那天「这周」只剩当天)。
+  const nowMs = Date.now()
+  const weekStart = new Date(cnWeekStartSec(nowMs) * 1000)
+  const lastWeekStart = new Date(cnWeekStartSec(nowMs, 1) * 1000)
+  const monthStart = new Date(cnMonthStartSec(nowMs) * 1000)
 
   for (const row of rows as ActivityRow[]) {
     const startTime = normalizeDate(row.startTime)

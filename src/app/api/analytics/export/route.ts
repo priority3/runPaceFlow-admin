@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server'
 
 import { withAuth } from '@/lib/api-helpers'
 import { ensureSchema, getDb } from '@/lib/db'
+import { cnDayStartSec } from '@/lib/humanize'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,9 +21,7 @@ export const GET = withAuth(async (request) => {
   const format = searchParams.get('format') || 'csv'
 
   const db = getDb()
-  const now = Math.floor(Date.now() / 1000)
-  const startDay = now - (now % 86400) - (8 * 3600)
-  const start = startDay - (days - 1) * 86400
+  const start = cnDayStartSec(Date.now(), days - 1)
 
   const result = await db.execute({
     sql: `SELECT

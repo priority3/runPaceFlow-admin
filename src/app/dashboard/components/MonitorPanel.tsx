@@ -1,67 +1,23 @@
 'use client'
 
-import { Database, ServerCog, Shield, Timer } from 'lucide-react'
+import type { MonitorData } from '@/lib/monitor'
 
-import { cn, formatDateTime } from '@/lib/utils'
+import { MonitorOverview } from './MonitorOverview'
+import { EmptyState, LoadingState, PanelHeader } from './shared'
 
-import type { MonitorData } from '../DashboardView'
-
-import { LoadingState, PanelHeader, ServiceCard, StatCard } from './shared'
-
-export function MonitorPanel({ monitor, loading }: { monitor: MonitorData | null; loading: boolean }) {
-  if (loading) return <LoadingState />
+export function MonitorPanel({ monitor, loading, onRetry }: {
+  monitor: MonitorData | null
+  loading: boolean
+  onRetry: () => void
+}) {
+  if (!monitor && loading) return <LoadingState />
 
   return (
-    <div className="px-4 py-6 sm:px-6 lg:px-8 space-y-6">
-      <PanelHeader title="系统监控" />
-
-      <section>
-        <h3 className="mb-3 text-sm font-semibold">服务状态</h3>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {monitor?.services.map(s => (
-            <ServiceCard key={s.name} name={s.name} status={s.status} responseTime={s.responseTimeMs} />
-          ))}
-          <ServiceCard
-            name="数据库"
-            status={monitor?.database?.connected ? 'online' : 'offline'}
-            type={monitor?.database?.type}
-          />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="mb-3 text-sm font-semibold">系统资源</h3>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard icon={ServerCog} label="Node.js" value={monitor?.system.nodeVersion ?? '-'} />
-          <StatCard icon={Timer} label="运行时间" value={monitor?.system.uptimeFormatted ?? '-'} />
-          <StatCard icon={Database} label="Heap" value={`${monitor?.system.memory.heapUsedFormatted ?? '-'} / ${monitor?.system.memory.heapTotalFormatted ?? '-'}`} />
-          <StatCard icon={Database} label="RSS" value={monitor?.system.memory.rssFormatted ?? '-'} />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <Shield className="h-4 w-4" />
-          操作审计
-        </h3>
-        <div className="bg-card overflow-hidden rounded-lg border shadow-sm">
-          {!monitor?.auditLogs?.length ? (
-            <div className="pr-empty"><span className="pr-empty-line">还没有操作记录，改一次配置就会出现在这里。</span></div>
-          ) : (
-            <div className="divide-y">
-              {monitor.auditLogs.map(log => (
-                <div key={log.id} className="flex items-center justify-between gap-4 py-3 text-sm">
-                  <div className="flex items-center gap-3">
-                    <span className="pr-tag font-mono">{log.action}</span>
-                    <span className="text-muted-foreground font-mono text-xs">{log.key ?? '—'}</span>
-                  </div>
-                  <span className="pr-meta shrink-0">{formatDateTime(log.createdAt)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+    <div className="px-4 py-6 sm:px-6 lg:px-8">
+      <PanelHeader title="系统监控" description="网站和后台还好不好，每 30 秒看一次" />
+      {monitor
+        ? <MonitorOverview data={monitor} />
+        : <EmptyState line="监控数据没读出来。" action={<button type="button" onClick={onRetry} className="pr-btn">再试一次</button>} />}
     </div>
   )
 }

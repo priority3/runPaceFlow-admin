@@ -1,16 +1,15 @@
 'use client'
 
 /**
- * 常跑地点卡片:查看/编辑 PR 环境感知用的定位(friend_profile 显式值)。
- * 显式值优先;清除后回退「最近室外活动起点聚类」自动推导。admin 无地图栈,
- * MVP 用坐标输入框 + 推导预览「采用为显式值」代替地图选点。
+ * 常跑地点:PR 查天气用的位置。手动指定的优先;没指定就按最近户外运动的起点推算。
+ * 平时只说「在用哪个」,坐标和手动指定都收着 —— 一串经纬度读不出是哪里。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Crosshair, MapPin, RefreshCw, Trash2 } from 'lucide-react'
 
-import { cn, formatDateTime } from '@/lib/utils'
 import { useToast } from '@/components/ui/toast'
+import { dayText } from '@/lib/humanize'
 
+import { Reveal } from './panel-parts'
 import { LoadingState } from './shared'
 
 interface ExplicitLocation {
@@ -26,13 +25,6 @@ interface LocationState {
   source: 'explicit' | 'derived' | 'none'
 }
 
-// Reason: 项目只有浅色一套主题,原来的 *-300 / white/* 文字色在白底上读不出来。
-const SOURCE_BADGE: Record<LocationState['source'], { label: string; cls: string }> = {
-  explicit: { label: '显式设置', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
-  derived: { label: '按常跑路线推导', cls: 'border-sky-200 bg-sky-50 text-sky-700' },
-  none: { label: '未知', cls: 'bg-muted text-muted-foreground' },
-}
-
 const API_PATH = '/api/pr/profile/home-location'
 
 export function HomeLocationCard() {
@@ -45,8 +37,7 @@ export function HomeLocationCard() {
   const [lngInput, setLngInput] = useState('')
   const [labelInput, setLabelInput] = useState('')
 
-  // 服务端状态落地:显式值同步进表单,便于在现值基础上微调(加载/保存/清除后重新对齐);
-  // 打字与「采用为显式值」只动表单不动 state,不会被这里覆盖。
+  // 服务端状态落地:手动指定的值同步进表单,便于在现值上微调。
   // Reason: useCallback 链是给 react-hooks v7 稳定性分析的证明——它不穿透普通中间函数,
   // 挂载 effect 直引普通函数会误报缺依赖,而表单同步放 effect 里又触发 set-state-in-effect。
   const applyState = useCallback((next: LocationState) => {
@@ -64,10 +55,10 @@ export function HomeLocationCard() {
         applyState((await res.json()) as LocationState)
         setLoadError(null)
       } else {
-        setLoadError(`加载常跑地点失败 (HTTP ${res.status})`)
+        setLoadError(`常跑地点没读出来（HTTP ${res.status}）`)
       }
     } catch (e) {
-      setLoadError(`加载常跑地点失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      setLoadError(`常跑地点没读出来：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setLoading(false)
   }, [applyState])
@@ -103,13 +94,13 @@ export function HomeLocationCard() {
       if (res.ok) {
         // PUT/DELETE 返回与 GET 同构的最新状态,直接落地,不再多打一次 GET。
         applyState((await res.json()) as LocationState)
-        success('已保存常跑地点')
+        success('记住了，以后按这里查天气')
       } else {
         const data = (await res.json().catch(() => null)) as { error?: string } | null
-        toastError(data?.error ?? `保存失败 (HTTP ${res.status})`)
+        toastError(data?.error ?? `没保存成（HTTP ${res.status}）`)
       }
     } catch (e) {
-      toastError(`保存失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      toastError(`没保存成：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setBusy(false)
   }
@@ -120,18 +111,18 @@ export function HomeLocationCard() {
       const res = await fetch(API_PATH, { method: 'DELETE' })
       if (res.ok) {
         applyState((await res.json()) as LocationState)
-        success('已清除，回退为按常跑路线推导')
+        success('改回自动推算了')
       } else {
-        toastError(`清除失败 (HTTP ${res.status})`)
+        toastError(`没改成（HTTP ${res.status}）`)
       }
     } catch (e) {
-      toastError(`清除失败: ${e instanceof Error ? e.message : '网络错误'}`)
+      toastError(`没改成：${e instanceof Error ? e.message : '网络错误'}`)
     }
     setBusy(false)
   }
 
-  // 推导坐标只填进表单,不直接落库——用户看一眼、可改名,点保存才生效。
-  function adoptDerived() {
+  // 推算出的坐标只填进表单,不直接保存 —— 看一眼、起个名字,点保存才生效。
+  function fillFromDerived() {
     if (!state?.effective) return
     setLatInput(state.effective.lat.toFixed(5))
     setLngInput(state.effective.lng.toFixed(5))
@@ -140,81 +131,51 @@ export function HomeLocationCard() {
   if (loading) return <LoadingState />
 
   const source = state?.source ?? 'none'
-  const badge = SOURCE_BADGE[source]
   const effective = state?.effective ?? null
   const explicit = state?.explicit ?? null
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <MapPin className="h-4 w-4" /> 常跑地点
-        </h3>
-        <button type="button" onClick={fetchState}
-          className="bg-muted text-muted-foreground hover:bg-accent inline-flex items-center gap-1 rounded px-2 py-1 text-xs">
-          <RefreshCw className="h-3 w-3" /> 刷新
-        </button>
-      </div>
+    <section className="pr-read">
+      <h3 className="pr-title">常跑地点</h3>
+      <p className="pr-note mt-1">PR 按这个位置看天气，决定今天适不适合出门跑。</p>
 
-      {loadError && <p className="text-sm text-rose-600">{loadError}</p>}
+      {loadError ? (
+        <p className="pr-error mt-4">{loadError} <button type="button" onClick={fetchState} className="pr-link ml-2">再试一次</button></p>
+      ) : (
+        <p className="pr-say mt-4">
+          {source === 'explicit' && explicit && `用的是你指定的「${explicit.label ?? '没起名字的地点'}」${explicit.setAt ? `，${dayText(explicit.setAt)}设的` : ''}。`}
+          {source === 'derived' && '按你最近户外运动的起点自动推算，不用管它。'}
+          {source === 'none' && '还不知道你在哪跑。有一次带定位的户外运动后会自动推算，也可以现在手动指定。'}
+        </p>
+      )}
 
-      <div className="bg-card rounded-lg border p-3 shadow-sm">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {effective ? (
-              <>
-                <p className="text-sm tabular-nums">
-                  {effective.lat.toFixed(5)}, {effective.lng.toFixed(5)}
-                </p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {source === 'explicit' && explicit
-                    ? `${explicit.label ?? '未命名'} · 设置于 ${explicit.setAt ? formatDateTime(explicit.setAt) : '时间未知'}`
-                    : '来自最近室外活动起点的聚类'}
-                </p>
-              </>
-            ) : (
-              <p className="text-muted-foreground text-sm">
-                还没有可定位的常跑地点——保存显式坐标，或等有带 GPS 的室外活动后自动推导。
-              </p>
-            )}
-          </div>
-          <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-xs', badge.cls)}>{badge.label}</span>
-        </div>
-        {source === 'derived' && effective && (
-          <button type="button" onClick={adoptDerived}
-            className="bg-muted text-muted-foreground hover:bg-accent mt-2 inline-flex items-center gap-1 rounded px-2 py-1 text-xs">
-            <Crosshair className="h-3 w-3" /> 采用为显式值
-          </button>
+      <div className="mt-3 flex flex-col items-start gap-1">
+        <Reveal label={explicit ? '换一个地点' : '手动指定一个地点'} openLabel="收起">
+          <form className="space-y-3" onSubmit={event => { event.preventDefault(); void save() }}>
+            <div className="flex flex-wrap gap-2">
+              <input value={labelInput} onChange={e => setLabelInput(e.target.value)} maxLength={30}
+                placeholder="起个名字，如 世纪公园" aria-label="地点名称" className="pr-field h-9 w-full px-3 text-sm outline-none sm:w-56" />
+              <input value={latInput} onChange={e => setLatInput(e.target.value)} inputMode="decimal"
+                placeholder="纬度，如 31.2304" aria-label="纬度" className="pr-field h-9 w-40 px-3 text-sm outline-none" />
+              <input value={lngInput} onChange={e => setLngInput(e.target.value)} inputMode="decimal"
+                placeholder="经度，如 121.4737" aria-label="经度" className="pr-field h-9 w-40 px-3 text-sm outline-none" />
+            </div>
+            <p className="pr-note">在地图 App 里长按那个位置就能复制经纬度。</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <button type="submit" disabled={busy} className="pr-btn pr-btn-primary">{busy ? '保存中' : '用这里'}</button>
+              {source === 'derived' && effective && (
+                <button type="button" onClick={fillFromDerived} className="pr-link">填入现在推算的位置</button>
+              )}
+            </div>
+          </form>
+        </Reveal>
+        {explicit && <button type="button" disabled={busy} onClick={clearExplicit} className="pr-link">改回自动推算</button>}
+        {effective && (
+          <Reveal label="看具体坐标" openLabel="收起坐标">
+            <p className="pr-note">纬度 {effective.lat.toFixed(5)}，经度 {effective.lng.toFixed(5)}</p>
+          </Reveal>
         )}
       </div>
-
-      <div className="space-y-2">
-        <p className="text-muted-foreground text-xs uppercase tracking-wide">显式设置（优先于自动推导）</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <input value={latInput} onChange={e => setLatInput(e.target.value)}
-            inputMode="decimal" placeholder="纬度，如 31.2304"
-            className="bg-background placeholder:text-muted-foreground w-full rounded border px-2 py-1 text-sm" />
-          <input value={lngInput} onChange={e => setLngInput(e.target.value)}
-            inputMode="decimal" placeholder="经度，如 121.4737"
-            className="bg-background placeholder:text-muted-foreground w-full rounded border px-2 py-1 text-sm" />
-          <input value={labelInput} onChange={e => setLabelInput(e.target.value)}
-            maxLength={30} placeholder="名称（可选），如 世纪公园"
-            className="bg-background placeholder:text-muted-foreground col-span-2 w-full rounded border px-2 py-1 text-sm sm:col-span-1" />
-        </div>
-        <p className="text-muted-foreground text-xs">在地图 App 里长按目标位置即可复制经纬度，粘贴到上面。</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={save}
-            className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-xs text-emerald-800 hover:bg-emerald-200 disabled:opacity-50">
-            <Check className="h-3 w-3" /> 保存
-          </button>
-          {explicit && (
-            <button type="button" disabled={busy} onClick={clearExplicit}
-              className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-rose-100 hover:text-rose-700 disabled:opacity-50">
-              <Trash2 className="h-3 w-3" /> 清除（回退自动推导）
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+    </section>
   )
 }
