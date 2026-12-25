@@ -4,7 +4,7 @@
  * 记忆原文是给模型看的:夹着 running/cycling、「可作为…个人基线」这类套话。
  * 这里只改显示,不改库;PR 用的仍是原文。
  */
-import { dayText, kmText, spaced, sportText } from './humanize'
+import { dayKey, dayText, kmText, spaced, sportText, type ActivityName } from './humanize'
 
 export interface MemoryEvidence {
   source?: string
@@ -104,6 +104,26 @@ export function isPastGoal(type: string, content: string, now: number = Date.now
   if (!dates.length) return false
   const today = new Date(now + 8 * 3_600_000).toISOString().slice(0, 10)
   return dates.every(date => date < today)
+}
+
+/**
+ * 过了的目标 → 那几天实际做了什么:「10 月 18 日 户外跑步 21.5 公里」。
+ * 一天有好几次运动时取最长的一次。活动表还没读到时返回空,不能说成「没有记录」。
+ */
+export function pastGoalResults(
+  content: string,
+  activities: Record<string, ActivityName>,
+  now: number = Date.now(),
+): string[] {
+  const all = Object.values(activities)
+  if (!all.length) return []
+  const dates = [...new Set([...content.matchAll(ISO_DATE)].map(m => m[0]))].sort()
+  return dates.map(date => {
+    const [longest] = all
+      .filter(activity => dayKey(activity.startTime) === date)
+      .sort((a, b) => b.distance - a.distance)
+    return `${readableDates(date, now)} ${longest ? `${longest.title} ${kmText(longest.distance)}` : '没有运动记录'}`
+  })
 }
 
 export function certaintyText(confidence: number): string {
