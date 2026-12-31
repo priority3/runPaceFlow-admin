@@ -146,7 +146,8 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
             {manifest && now && (
               <div className="pointer-events-none absolute right-3 bottom-3 flex items-end gap-2">
                 {manifest.companion.bubble && (
-                  <div className="bg-background/95 text-muted-foreground max-w-[180px] rounded-lg rounded-br-sm border px-3 py-2 text-xs leading-relaxed shadow-sm">
+                  // Reason: pr-surface 保住边框。统一样式会把大圆角的框去掉,只剩一块白底,像是把人物的影子切掉了一角。
+                  <div className="pr-surface bg-background text-muted-foreground max-w-[180px] rounded-lg rounded-br-sm border px-3 py-2 text-xs leading-relaxed">
                     {manifest.companion.bubble}
                   </div>
                 )}
@@ -199,6 +200,7 @@ export function PersonaPanel({ onOpenPr }: { onOpenPr?: () => void }) {
                 ))}
               </dl>
               {tags.length > 0 && <p className="pr-note">点人物旁边的标签，能看它记住的是什么。</p>}
+              {now && <p className="pr-note">想换鞋、衣服或发型，在聊天里跟 PR 说一声就行。</p>}
             </div>
           ) : (
             <p className="pr-note">{tags.length ? '点一下人物旁边的标签，看它记住的是什么。' : error ? '' : '它记住你的习惯和目标后，会飘在人物旁边。'}</p>

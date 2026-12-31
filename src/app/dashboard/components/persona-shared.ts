@@ -19,6 +19,14 @@ export interface PersonaTag {
   content: string
   confidence: number
 }
+/** 他亲口说过的打扮;没说的那几样按季节来。颜色是 #rrggbb。 */
+export interface PersonaWear {
+  top?: { kind?: 'tee' | 'long' | 'jacket'; color?: string }
+  bottom?: { kind?: 'shorts' | 'tights' | 'pants'; color?: string }
+  shoes?: { color?: string }
+  hair?: { kind?: 'fringe' | 'buzz' | 'parted' | 'long' | 'curly'; color?: string }
+  glasses?: boolean
+}
 /** 分身长什么样,字段含义见 pr-agent 的 persona-look.ts。 */
 export interface PersonaLook {
   pose: 'rest' | 'tired' | 'stand' | 'run' | 'ride'
@@ -30,6 +38,7 @@ export interface PersonaLook {
   tone: number
   bib: { name: string; distanceKm: number | null; daysLeft: number | null } | null
   medals: number
+  wear?: PersonaWear
   why: Array<{ part: string; text: string }>
 }
 export interface PersonaPayload {

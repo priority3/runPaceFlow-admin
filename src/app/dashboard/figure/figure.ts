@@ -83,6 +83,7 @@ export class Figure {
     this.body.geometry = dress(this.model, look)
     this.faceMesh.geometry = single(this.model, 'face', look, facing)
     this.lenses.geometry = single(this.model, 'lens', look)
+    this.lenses.visible = look.wear?.glasses !== false
     this.pinBib(look)
     this.hangMedals(look)
 

@@ -1,20 +1,21 @@
 /** 读人物模型。文件由 scripts/build-figure.ts 生成:一段 JSON 目录 + 五段压缩过的数组。 */
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
-import type { PersonaLook } from '../components/persona-shared'
-
 /** 换内容就换文件名:这个目录是长缓存,同名替换的话浏览器会一直用旧的。 */
-export const MODEL_FILE = '/persona/figure.1.bin'
+export const MODEL_FILE = '/persona/figure.2.bin'
 /** 位置和「身材变化」都存成 16 位整数,乘上这两个数还原成米 */
 export const POSITION_STEP = 1 / 9000
 export const GROWTH_STEP = 1 / 50000
 
-export type Slot = 'skin' | 'hair' | 'black' | 'dark' | 'white' | 'lens' | 'face' | 'helmet' | 'top' | 'second' | 'trim' | 'bottom' | 'accent' | 'shoe'
+export type Slot = 'skin' | 'hair' | 'black' | 'dark' | 'white' | 'lens' | 'face' | 'helmet' | 'top' | 'second' | 'trim' | 'bottom' | 'accent' | 'shoe' | 'stripe' | 'lace'
+/** 能穿戴的东西,一样对应一个或几个零件 */
+export type Piece = 'tee' | 'long' | 'jacket' | 'shorts' | 'tights' | 'pants' | 'hands' | 'gloves' | 'glasses' | 'helmet' | 'fringe' | 'buzz' | 'parted' | 'longHair' | 'curly'
 
 export interface PartEntry {
   name: string
   slot: Slot
-  wear?: Array<PersonaLook['outfit']>
+  /** 穿戴哪几样的时候出现;不写就是一直在 */
+  wear?: Piece[]
   /** 在大数组里从哪开始、有多少 */
   vertex: [from: number, count: number]
   index: [from: number, count: number]
@@ -25,7 +26,7 @@ export interface FigureModel {
   parts: PartEntry[]
   /** 每点 4 个:x、y、z、敞亮程度(0..32767) */
   position: Int16Array
-  /** 每点 8 个:法线 x、y、z,空;变胖时往哪边走 x、y、z,空 */
+  /** 每点 8 个:法线 x、y、z,光头不戴眼镜时的敞亮程度(只有脸和脖子有);变胖时往哪边走 x、y、z,空 */
   normal: Int8Array
   /** 每点 4 个:胖到头、瘦到头、线条练满各要往外挪多少,空 */
   growth: Int16Array

@@ -1,18 +1,17 @@
 /** 整个人由哪些零件组成:什么时候穿、什么颜色、跟着哪根骨头、做多细。 */
-import type { PersonaLook } from '../../src/app/dashboard/components/persona-shared'
-import type { Slot } from '../../src/app/dashboard/figure/model'
+import type { Piece, Slot } from '../../src/app/dashboard/figure/model'
 import { ARM_REST, boneIndex, restPosition, type BoneName } from '../../src/app/dashboard/figure/rig'
 import * as body from './body'
 import type { Build } from './body'
+import * as hair from './hair'
 import * as head from './head'
 import { join, smooth, type P3, type Sdf } from './sdf'
 
-type Outfit = PersonaLook['outfit']
 export interface Part {
   name: string
   slot: Slot
-  /** 哪些季节穿;不写就是一直在 */
-  wear?: Outfit[]
+  /** 穿戴哪几样的时候出现;不写就是一直在 */
+  wear?: Piece[]
   shape: (build: Build) => Sdf
   /** 跟着身体哪一块变胖变瘦;不写就不变 */
   bulk?: (build: Build) => Sdf
@@ -21,8 +20,12 @@ export interface Part {
   high: P3
   cell: number
   triangles: number
-  scene: Outfit | 'head'
+  /** 算遮挡时周围是哪一身 */
+  scene: Scene
 }
+type Season = 'summer' | 'mild' | 'winter'
+type Hair = 'fringe' | 'buzz' | 'parted' | 'long' | 'curly'
+type Scene = Season | Hair
 type Weights = Array<[bone: number, share: number]>
 type Weigh = (x: number, y: number, z: number) => Weights
 
@@ -75,43 +78,52 @@ const TOP = { low: [-0.33, 0.38, -0.16] as P3, high: [0.33, 0.9, 0.17] as P3 }
 const ARMS = { low: [-0.37, 0.44, -0.08] as P3, high: [0.37, 0.8, 0.08] as P3 }
 const LEGS = { low: [-0.17, 0.02, -0.14] as P3, high: [0.17, 0.55, 0.14] as P3 }
 const FEET = { low: [-0.14, -0.02, -0.09] as P3, high: [0.14, 0.15, 0.17] as P3 }
-const bare: Outfit[] = ['summer', 'mild']
+const bare: Piece[] = ['shorts']
 
 export const PARTS: Part[] = [
-  { name: 'face', slot: 'skin', shape: always(head.face), bulk: ({ girth }) => head.faceOf(girth), weights: only('head'), ...HEAD, cell: 0.0045, triangles: 5200, scene: 'head' },
-  { name: 'neck', slot: 'skin', shape: always(head.neck), weights: onNeck, low: [-0.1, 0.7, -0.12], high: [0.1, 0.98, 0.09], cell: 0.006, triangles: 700, scene: 'head' },
-  { name: 'hair', slot: 'hair', shape: always(head.hair), weights: only('head'), ...HEAD, cell: 0.0037, triangles: 9500, scene: 'head' },
-  { name: 'hairUnderHelmet', slot: 'hair', shape: always(head.hairUnderHelmet), weights: only('head'), ...HEAD, cell: 0.0042, triangles: 5200, scene: 'head' },
-  { name: 'glasses', slot: 'black', shape: always(head.glasses), weights: only('head'), ...HEAD, cell: 0.0022, triangles: 3400, scene: 'head' },
-  { name: 'lenses', slot: 'lens', shape: always(head.lenses), weights: only('head'), low: [-0.15, 0.99, 0.12], high: [0.15, 1.11, 0.19], cell: 0.003, triangles: 400, scene: 'head' },
-  { name: 'helmet', slot: 'helmet', shape: always(head.helmet), weights: only('head'), ...HEAD, cell: 0.004, triangles: 4400, scene: 'head' },
-  { name: 'helmetTrim', slot: 'black', shape: always(join(0.001, head.helmetTrim, head.helmetPads, head.strap)), weights: only('head'), ...HEAD, cell: 0.0032, triangles: 3400, scene: 'head' },
-  { name: 'arms', slot: 'skin', wear: ['summer'], shape: body.arms, bulk: body.upperBulk, weights: onTop, ...ARMS, cell: 0.0035, triangles: 3800, scene: 'summer' },
-  { name: 'hands', slot: 'skin', wear: ['mild'], shape: always(body.hands), weights: onTop, ...ARMS, cell: 0.0033, triangles: 2800, scene: 'mild' },
-  { name: 'gloves', slot: 'dark', wear: ['winter'], shape: always(body.gloves), weights: onTop, ...ARMS, cell: 0.0036, triangles: 2600, scene: 'winter' },
-  { name: 'tee', slot: 'top', wear: ['summer'], shape: body.tee, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 3600, scene: 'summer' },
-  { name: 'teeCollar', slot: 'trim', wear: ['summer'], shape: always(body.teeCollar), weights: onNeck, ...TOP, cell: 0.0036, triangles: 1100, scene: 'summer' },
-  { name: 'long', slot: 'top', wear: ['mild'], shape: body.long, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 4200, scene: 'mild' },
-  { name: 'longTrim', slot: 'trim', wear: ['mild'], shape: body.longTrim, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0036, triangles: 1800, scene: 'mild' },
-  { name: 'jacket', slot: 'top', wear: ['winter'], shape: body.jacket, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 3400, scene: 'winter' },
-  { name: 'yoke', slot: 'second', wear: ['winter'], shape: body.yoke, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 2200, scene: 'winter' },
-  { name: 'jacketTrim', slot: 'trim', wear: ['winter'], shape: body.jacketTrim, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0036, triangles: 2200, scene: 'winter' },
+  { name: 'face', slot: 'skin', shape: always(head.face), bulk: ({ girth }) => head.faceOf(girth), weights: only('head'), ...HEAD, cell: 0.0045, triangles: 5200, scene: 'fringe' },
+  { name: 'neck', slot: 'skin', shape: always(head.neck), weights: onNeck, low: [-0.1, 0.7, -0.12], high: [0.1, 0.98, 0.09], cell: 0.006, triangles: 700, scene: 'fringe' },
+  { name: 'fringe', slot: 'hair', wear: ['fringe'], shape: always(hair.fringe), weights: only('head'), ...HEAD, cell: 0.0037, triangles: 9500, scene: 'fringe' },
+  { name: 'buzz', slot: 'hair', wear: ['buzz'], shape: always(hair.buzz), weights: only('head'), ...HEAD, cell: 0.0032, triangles: 7000, scene: 'buzz' },
+  { name: 'parted', slot: 'hair', wear: ['parted'], shape: always(hair.parted), weights: only('head'), ...HEAD, cell: 0.0037, triangles: 8000, scene: 'parted' },
+  { name: 'longHair', slot: 'hair', wear: ['longHair'], shape: always(hair.long), weights: only('head'), ...HEAD, cell: 0.0037, triangles: 8000, scene: 'long' },
+  { name: 'curly', slot: 'hair', wear: ['curly'], shape: always(hair.curly), weights: only('head'), ...HEAD, cell: 0.0037, triangles: 9000, scene: 'curly' },
+  { name: 'glasses', slot: 'black', wear: ['glasses'], shape: always(head.glasses), weights: only('head'), ...HEAD, cell: 0.0022, triangles: 3400, scene: 'fringe' },
+  { name: 'lenses', slot: 'lens', shape: always(head.lenses), weights: only('head'), low: [-0.15, 0.99, 0.12], high: [0.15, 1.11, 0.19], cell: 0.003, triangles: 400, scene: 'fringe' },
+  { name: 'helmet', slot: 'helmet', wear: ['helmet'], shape: always(head.helmet), weights: only('head'), ...HEAD, cell: 0.004, triangles: 4400, scene: 'fringe' },
+  { name: 'helmetTrim', slot: 'black', wear: ['helmet'], shape: always(join(0.001, head.helmetTrim, head.helmetPads, head.strap)), weights: only('head'), ...HEAD, cell: 0.0032, triangles: 3400, scene: 'fringe' },
+  { name: 'arms', slot: 'skin', wear: ['tee'], shape: body.arms, bulk: body.upperBulk, weights: onTop, ...ARMS, cell: 0.0035, triangles: 3800, scene: 'summer' },
+  { name: 'hands', slot: 'skin', wear: ['hands'], shape: always(body.hands), bulk: body.upperBulk, weights: onTop, ...ARMS, cell: 0.0033, triangles: 2800, scene: 'mild' },
+  { name: 'gloves', slot: 'dark', wear: ['gloves'], shape: always(body.gloves), bulk: body.upperBulk, weights: onTop, ...ARMS, cell: 0.0036, triangles: 2600, scene: 'winter' },
+  { name: 'tee', slot: 'top', wear: ['tee'], shape: body.tee, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 3600, scene: 'summer' },
+  { name: 'teeCollar', slot: 'trim', wear: ['tee'], shape: always(body.teeCollar), weights: onNeck, ...TOP, cell: 0.0036, triangles: 1100, scene: 'summer' },
+  { name: 'long', slot: 'top', wear: ['long'], shape: body.long, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 4200, scene: 'mild' },
+  { name: 'longTrim', slot: 'trim', wear: ['long'], shape: body.longTrim, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0036, triangles: 1800, scene: 'mild' },
+  { name: 'jacket', slot: 'top', wear: ['jacket'], shape: body.jacket, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 3400, scene: 'winter' },
+  { name: 'yoke', slot: 'second', wear: ['jacket'], shape: body.yoke, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0045, triangles: 2200, scene: 'winter' },
+  { name: 'jacketTrim', slot: 'trim', wear: ['jacket'], shape: body.jacketTrim, bulk: body.upperBulk, weights: onTop, ...TOP, cell: 0.0036, triangles: 2200, scene: 'winter' },
   { name: 'shorts', slot: 'bottom', wear: bare, shape: body.shorts, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.0045, triangles: 2400, scene: 'summer' },
   { name: 'shortsStripe', slot: 'accent', wear: bare, shape: body.shortsStripe, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.0036, triangles: 700, scene: 'summer' },
   { name: 'legs', slot: 'skin', wear: bare, shape: body.legs, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.0055, triangles: 1500, scene: 'summer' },
-  { name: 'tights', slot: 'bottom', wear: ['winter'], shape: body.tights, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.0055, triangles: 2000, scene: 'winter' },
-  { name: 'tightsStripe', slot: 'accent', wear: ['winter'], shape: body.tightsStripe, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.003, triangles: 900, scene: 'winter' },
-  { name: 'socks', slot: 'white', shape: always(body.socks), weights: onLeg, ...FEET, cell: 0.004, triangles: 700, scene: 'summer' },
+  { name: 'tights', slot: 'bottom', wear: ['tights'], shape: body.tights, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.0055, triangles: 2000, scene: 'winter' },
+  { name: 'tightsStripe', slot: 'accent', wear: ['tights'], shape: body.tightsStripe, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.003, triangles: 900, scene: 'winter' },
+  { name: 'pants', slot: 'bottom', wear: ['pants'], shape: body.pants, bulk: body.lowerBulk, weights: onLeg, ...LEGS, cell: 0.005, triangles: 2600, scene: 'winter' },
+  { name: 'socks', slot: 'white', wear: ['shorts', 'tights'], shape: always(body.socks), bulk: body.lowerBulk, weights: onLeg, ...FEET, cell: 0.004, triangles: 700, scene: 'summer' },
   { name: 'outsole', slot: 'black', shape: always(body.outsole), weights: onFoot, ...FEET, cell: 0.0036, triangles: 700, scene: 'summer' },
   { name: 'midsole', slot: 'white', shape: always(body.midsole), weights: onFoot, ...FEET, cell: 0.0036, triangles: 1000, scene: 'summer' },
   { name: 'uppers', slot: 'shoe', shape: always(body.uppers), weights: onFoot, ...FEET, cell: 0.0036, triangles: 2000, scene: 'summer' },
-  { name: 'shoeStripes', slot: 'white', shape: always(body.shoeStripes), weights: onFoot, ...FEET, cell: 0.0024, triangles: 800, scene: 'summer' },
-  { name: 'laces', slot: 'trim', shape: always(body.laces), weights: onFoot, ...FEET, cell: 0.0026, triangles: 1400, scene: 'summer' },
+  { name: 'shoeStripes', slot: 'stripe', shape: always(body.shoeStripes), weights: onFoot, ...FEET, cell: 0.0024, triangles: 800, scene: 'summer' },
+  { name: 'laces', slot: 'lace', shape: always(body.laces), weights: onFoot, ...FEET, cell: 0.0026, triangles: 1400, scene: 'summer' },
 ]
 
+const SEASONS: Record<Season, Piece[]> = { summer: ['tee', 'shorts'], mild: ['long', 'shorts', 'hands'], winter: ['jacket', 'tights', 'gloves'] }
+/** 光头、不戴眼镜的样子:换了发型或摘了眼镜,脸上不能还留着刘海和镜框的影子。 */
+export const bareHead = join(0.0005, head.face, head.neck, body.torsoPlain)
+
 /** 算遮挡时周围都有些什么。 */
-export function sceneFor(which: Part['scene']): Sdf {
-  if (which === 'head') return join(0.0005, head.face, head.hair, head.glasses, head.neck, body.torsoPlain)
-  const around = PARTS.filter(({ name, wear }) => wear?.includes(which) || ['neck', 'face', 'socks', 'midsole', 'uppers'].includes(name))
+export function sceneFor(which: Scene): Sdf {
+  if (!(which in SEASONS)) return join(0.0005, bareHead, hair[which as Hair], head.glasses)
+  const pieces = SEASONS[which as Season]
+  const around = PARTS.filter(({ name, wear }) => wear?.some(piece => pieces.includes(piece)) || ['neck', 'face', 'midsole', 'uppers'].includes(name))
   return join(0.0005, ...around.map(({ shape }) => shape(AVERAGE)))
 }

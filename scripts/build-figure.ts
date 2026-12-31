@@ -20,7 +20,7 @@ import { GROWTH_STEP, POSITION_STEP, STRIDES, type ModelHeader, type PartEntry }
 import { boneIndex } from '../src/app/dashboard/figure/rig'
 import { face, faceOf, frontOf } from './persona/head'
 import { growth, outward, sculpt, shade, slope, type Mesh } from './persona/mesh'
-import { PARTS, sceneFor } from './persona/parts'
+import { bareHead, PARTS, sceneFor } from './persona/parts'
 
 interface Built extends PartEntry { position: Int16Array; normal: Int8Array; growth: Int16Array; skin: Uint8Array; indices: Uint32Array }
 
@@ -55,7 +55,8 @@ function build(name: string): Built {
   const mesh = part ? sculpt(part.shape({ girth: 0, tone: 0 }), part) : facePatch()
   const [order, count] = MeshoptEncoder.reorderMesh(mesh.index, true, true)
   const to = (v: number) => order[v]
-  const open = shade(mesh, sceneFor(part?.scene ?? 'head'))
+  const open = shade(mesh, sceneFor(part?.scene ?? 'fringe'))
+  const bare = !part || name === 'face' || name === 'neck' ? shade(mesh, bareHead) : null
   const bulk = part ? part.bulk : ({ girth }: { girth: number }) => faceOf(girth)
   const before = bulk?.({ girth: 0, tone: 0 })
   const out = before && outward(mesh, before)
@@ -70,6 +71,7 @@ function build(name: string): Built {
     const p = [0, 1, 2].map(i => mesh.position[v * 3 + i])
     built.position.set([...p.map(x => Math.round(x / POSITION_STEP)), coarse(open[v], 64) * 32767 | 0], at)
     built.normal.set([0, 1, 2].map(i => coarse(mesh.normal[v * 3 + i], 63) * 126), at * 2)
+    if (bare) built.normal[at * 2 + 3] = coarse(bare[v], 63) * 126
     if (out) built.normal.set([0, 1, 2].map(i => coarse(out[v * 3 + i], 31) * 124), at * 2 + 4)
     if (grown) built.growth.set(grown.map(list => Math.round(list[v] / GROWTH_STEP)), at)
     const weights = (part ? part.weights(p[0], p[1], p[2]) : [[boneIndex('head'), 1] as [number, number]]).sort((a, b) => b[1] - a[1]).slice(0, 4)

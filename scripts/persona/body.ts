@@ -139,9 +139,25 @@ const shortsShape = ({ girth: g, tone: k }: Build) => {
   return carve(keep(crease, above(0.288), 0.006), lining, 0.003)
 }
 export const shorts = shortsShape
-export const shortsStripe = (build: Build) => mirror(keep(inflate(shortsShape(build), 0.0024), (x, y, z) => Math.max(Math.abs(z + 0.004) - 0.0095, 0.05 - x, 0.294 - y), 0.003))
+/** 只留表面薄薄一层。Reason: 不掏空的话,里头的点在人变瘦时会从另一边穿出来。 */
+const skinOf = (shape: Sdf, out: number) => carve(inflate(shape, out), inflate(shape, -0.006), 0.001)
+export const shortsStripe = (build: Build) => mirror(keep(skinOf(shortsShape(build), 0.0024), (x, y, z) => Math.max(Math.abs(z + 0.004) - 0.0095, 0.05 - x, 0.294 - y), 0.003))
 export const tights = (build: Build) => join(0.02, keep(lifted(legShape(build, 0.0055)), above(0.1), 0.004), ellipsoid([0, 0.45, 0], [0.114 + 0.024 * build.girth, 0.07, 0.091 + 0.021 * build.girth]))
-export const tightsStripe = (build: Build) => mirror(keep(inflate(lifted(legShape(build, 0.0055)), 0.0024), (x, y, z) => Math.max(Math.abs(z + 0.002 + (y - 0.2) * 0.12) - 0.0058, HIP - x, 0.112 - y, y - 0.42), 0.003))
+export const tightsStripe = (build: Build) => mirror(keep(skinOf(lifted(legShape(build, 0.0055)), 0.0024), (x, y, z) => Math.max(Math.abs(z + 0.002 + (y - 0.2) * 0.12) - 0.0058, HIP - x, 0.112 - y, y - 0.42), 0.003))
+/** 宽松的长裤:盖到鞋面上,裤脚和膝盖有几道褶 */
+export const pants = ({ girth: g, tone: k }: Build): Sdf => {
+  const r = (base: number, grow: number) => base + grow * g + 0.003 * k
+  const leg = lifted(column([
+    [0.052, r(0.046, 0.003), r(0.053, 0.003), 0.002], [0.1, r(0.0455, 0.004), r(0.052, 0.004), 0.001], [0.2, r(0.0505, 0.006), r(0.057, 0.006), 0.001],
+    [0.3, r(0.0565, 0.009), r(0.066, 0.01), 0.003], [0.37, r(0.0555, 0.013), r(0.069, 0.016), 0.001], [0.42, r(0.04, 0.013), r(0.054, 0.016)],
+  ], 2.1), HIP + 0.002)
+  const crease: Sdf = (x, y, z) => {
+    const [cuff, knee] = [1 - smooth(y, 0.08, 0.13), smooth(y, 0.19, 0.22) * (1 - smooth(y, 0.27, 0.32))]
+    return leg(x, y, z) - 0.0022 * Math.sin(y * 170 + z * 34 + Math.abs(x) * 30) * (cuff + 0.7 * knee)
+  }
+  const lining = lifted(column([[0.02, r(0.0345, 0.003), r(0.0415, 0.003), 0.002], [0.13, r(0.034, 0.003), r(0.0405, 0.003), 0.001]], 2.1), HIP + 0.002)
+  return carve(join(0.02, keep(crease, above(0.056), 0.004), pelvisShape({ girth: g, tone: k })), lining, 0.003)
+}
 export const socks = lifted(keep(legShape({ girth: 0, tone: 0 }, 0.003), keep(above(0.05), below(0.122), 0.004), 0.005))
 
 // ── 跑鞋 ──
