@@ -19,10 +19,26 @@ export interface PersonaTag {
   content: string
   confidence: number
 }
+/** 分身长什么样,字段含义见 pr-agent 的 persona-look.ts。 */
+export interface PersonaLook {
+  pose: 'rest' | 'tired' | 'stand' | 'run' | 'ride'
+  mood: 'neutral' | 'happy' | 'tired'
+  outfit: 'summer' | 'mild' | 'winter'
+  /** 身材:-1 很瘦,0 标准,1 很壮 */
+  girth: number
+  /** 腿部线条:0 没怎么练,1 是一年里练得最多的时候 */
+  tone: number
+  bib: { name: string; distanceKm: number | null; daysLeft: number | null } | null
+  medals: number
+  why: Array<{ part: string; text: string }>
+}
 export interface PersonaPayload {
   traits: PersonaTrait[]
   renderManifest: {
-    user: { model: string; scale: number; expression: 'neutral' | 'happy' | 'tired'; props: string[] }
+    /** 今天的样子;旧版 pr-agent 没有这两项 */
+    look?: PersonaLook
+    /** 最近一年每个有运动的月份,从早到晚 */
+    pastLooks?: Array<{ month: string; look: PersonaLook }>
     companion: { sprite: 'happy' | 'worried' | 'cheering' | 'neutral'; bubble: string | null }
     tags: PersonaTag[]
   }
@@ -37,26 +53,13 @@ export interface PersonaLive {
   listening: string | null
 }
 
-/**
- * 模型变体 → 静态资源;变体文件缺失时回落 base。
- * 都是 scripts/compress-avatar.ts 压过的。该目录是 immutable 长缓存,换模型必须换文件名。
- */
-const MODEL_FILES: Record<string, string> = {
-  base: '/persona/avatar-c.2.vrm',
-  'body-slim': '/persona/avatar-c-slim.vrm',
-  'body-strong': '/persona/avatar-c-strong.vrm',
-}
+/** 数据还没说清楚时的样子:站着、标准身材。 */
+export const DEFAULT_LOOK: PersonaLook = { pose: 'stand', mood: 'neutral', outfit: 'mild', girth: 0, tone: 0, bib: null, medals: 0, why: [] }
 
-/** 模型没下完时垫着的静态图:用面板同一个机位渲染,高度铺满时和 3D 画面重合。 */
-export const MODEL_POSTER = '/persona/avatar-c.2.webp'
-
-/** 下载模型文件。变体还没制作时退回 base(renderManifest 契约允许前端降级)。 */
-export async function fetchModelFile(model: string): Promise<ArrayBuffer> {
-  const url = MODEL_FILES[model] ?? MODEL_FILES.base
-  const res = await fetch(url)
-  if (res.ok) return res.arrayBuffer()
-  if (url !== MODEL_FILES.base) return fetchModelFile('base')
-  throw new Error(`HTTP ${res.status}`)
+/** 'YYYY-MM' → 「10 月」;不是今年的带上年份。 */
+export function monthText(month: string, now = new Date()): string {
+  const [year, number] = month.split('-').map(Number)
+  return year === now.getFullYear() ? `${number} 月` : `${year} 年 ${number} 月`
 }
 
 /** 气泡槽位:左右交替、错落分布,最多 10 个(与投影端 tags 上限一致)。 */
@@ -75,12 +78,6 @@ export const TAG_SLOTS: Array<React.CSSProperties> = [
 
 export function traitValue(traits: PersonaTrait[], key: string): unknown {
   return traits.find(t => t.key === key)?.value
-}
-
-/** 第一条赛事目标名(号码布道具的文案);无目标返回 null。 */
-export function raceGoalName(traits: PersonaTrait[]): string | null {
-  const goal = traits.find(t => t.key.startsWith('goal.race.'))?.value as { name?: string } | undefined
-  return goal?.name ?? null
 }
 
 /** 底部身体档案 chips:只显示已有的特征,缺省不占位。 */
